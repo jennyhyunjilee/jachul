@@ -46,43 +46,47 @@ class Screen:
         return x
 
 
-def scene(mood, leave, slack, train, nowS, walk, frame_b=False, zz=True, variant=0):
+FACE_OF = {'free': 0, 'soon': 0, 'prep': 1, 'go': 2, 'late': 3, 'doomed': 5}
+
+
+def scene(mood, leave, slack, train, nowS, walk, frame_b=False, zz=True, variant=0, face=None):
     s = Screen()
-    s.hline(2, 125, 0); s.hline(2, 125, 14); s.vline(0, 2, 12); s.vline(127, 2, 12)
-    for p in [(1, 1), (126, 1), (1, 13), (126, 13), (10, 15), (11, 15), (10, 16)]: s.px(*p)
-    ph = {'free': 'FREE', 'soon': 'SOON', 'prep': 'PREP', 'go': 'GO', 'late': 'LATE', 'doomed': 'DOOM'}
     late, doomed = mood == 'late', mood == 'doomed'
-    if mood not in ph:
-        b = G['M_NONE' if mood == 'none' else 'M_WAIT']; s.bmp((128 - b[0]) // 2, 2, b); s.bmp(55, 30, G['KID_A']); s.hline(0, 127, 50)
+    ready = mood in FACE_OF
+    s.bmp(0, 2, G[face] if face else G[f'FACE_{FACE_OF.get(mood, 0)}'])
+    s.hline(34, 125, 0); s.hline(34, 125, 28); s.vline(32, 2, 26); s.vline(127, 2, 26)
+    for p in [(33, 1), (126, 1), (33, 27), (126, 27), (31, 7), (30, 8), (31, 9)]: s.px(*p)
+    ph = {'free': 'FREE', 'soon': 'SOON', 'prep': 'PREP', 'go': 'GO', 'late': 'LATE', 'doomed': 'DOOM'}
+    b = G[f'M_{ph[mood]}{variant}'] if ready else G['M_NONE' if mood == 'none' else 'M_WAIT']
+    s.bmp(34 + (93 - b[0]) // 2, 2, b)
+    if not ready:
+        s.bmp(55, 31, G['KID_A']); s.hline(0, 127, 49)
         return s
-    b = G[f'M_{ph[mood]}{variant}']; s.bmp((128 - b[0]) // 2, 2, b)
-    y2 = 18
+    y2, x2 = 15, 38
     if late or doomed:
-        x = s.num(0, y2, abs(slack)); s.bmp(x + 1, y2, G['L_LATE'])
+        x = s.num(x2, y2, abs(slack)); s.bmp(x + 1, y2, G['L_LATE'])
     elif leave <= 0:
-        s.bmp(0, y2, G['L_GONOW'])
+        s.bmp(x2, y2, G['L_GONOW'])
     else:
         m = (leave + 59) // 60
         if m >= 60:
-            x = s.num(0, y2, m // 60); x += s.bmp(x, y2, DIGITS[10]); x += s.bmp(x, y2, DIGITS[m % 60 // 10]); x += s.bmp(x, y2, DIGITS[m % 10]); s.bmp(x + 2, y2, G['L_HLEAVE'])
-        else: x = s.num(0, y2, m); s.bmp(x + 1, y2, G['L_LEAVE'])
-    s.hhmm(128 - 5 * DIGIT_W, y2, nowS // 3600, nowS // 60 % 60)
-    x0, y0 = 0, 41
+            x = s.num(x2, y2, m // 60); x += s.bmp(x, y2, DIGITS[10]); x += s.bmp(x, y2, DIGITS[m % 60 // 10]); x += s.bmp(x, y2, DIGITS[m % 10]); s.bmp(x + 2, y2, G['L_HLEAVE'])
+        else:
+            x = s.num(x2, y2, m); s.bmp(x + 1, y2, G['L_LEAVE'])
+    x0, y0 = 0, 40
     for i in range(4): s.hline(x0 + 3 - i, x0 + 4 + i, y0 + i)
-    s.vline(1, 45, 49); s.vline(6, 45, 49); s.hline(1, 6, 49); s.vline(3, 47, 49); s.vline(4, 47, 49)
-    s.vline(119, 35, 49); s.fill(120, 35, 7, 5)
-    for x in range(0, 128, 3): s.px(x, 50)
-    s.hline(0, 9, 50); s.hline(116, 127, 50)
+    s.vline(1, 44, 48); s.vline(6, 44, 48); s.hline(1, 6, 48); s.vline(3, 46, 48); s.vline(4, 46, 48)
+    s.vline(119, 34, 48); s.fill(120, 34, 7, 5)
+    for x in range(0, 128, 3): s.px(x, 49)
+    s.hline(0, 9, 49); s.hline(116, 127, 49)
     if doomed: cx = 10
     elif late or leave <= 0: cx = 98
     else: cx = 10 + 88 * (3600 - min(leave, 3600)) // 3600
-    s.bmp(cx, 32, G['KID_B'] if frame_b and not doomed and mood != 'free' else G['KID_A'])
+    s.bmp(cx, 31, G['KID_B'] if frame_b and not doomed and mood != 'free' else G['KID_A'])
     if doomed and zz: s.bmp(cx + 20, 33, G['L_ZZ'])
     if train != '----':
         x = s.hhmm(0, 52, int(train[:2]), int(train[2:])); s.bmp(x + 3, 52, G['L_TRAIN'])
-    if walk > 0:
-        w = G['L_WALK'][0] + 1 + (2 if walk >= 10 else 1) * DIGIT_W + G['L_MIN'][0]
-        x = 128 - w; x += s.bmp(x, 52, G['L_WALK']) + 1; x = s.num(x, 52, walk); s.bmp(x, 52, G['L_MIN'])
+    s.hhmm(128 - 5 * DIGIT_W, 52, nowS // 3600, nowS // 60 % 60)
     return s
 
 
@@ -98,8 +102,9 @@ STATES = [
     ('여유 (1시간 넘게 남음)', dict(mood='free', leave=5400, slack=40, train='1650', nowS=14 * 3600 + 32 * 60, walk=7), {}),
     ('준비 (12분 뒤 나가)', dict(mood='prep', leave=720, slack=6, train='1450', nowS=14 * 3600 + 30 * 60, walk=7, frame_b=True), {}),
     ('나가 (지금!)', dict(mood='go', leave=-20, slack=2, train='1450', nowS=14 * 3600 + 42 * 60, walk=7, variant=1), {}),
-    ('늦음 (화면이 깜빡깜빡: 반전된 순간)', dict(mood='late', leave=-600, slack=-8, train='1458', nowS=14 * 3600 + 52 * 60, walk=7), {'inverse': True}),
+    ('늦음 (화면이 깜빡깜빡: 반전된 순간, 쟈철 비명)', dict(mood='late', leave=-600, slack=-8, train='1458', nowS=14 * 3600 + 52 * 60, walk=7, face='FACE_4'), {'inverse': True}),
     ('왕창 늦음 (어둡게 + 집에서 Zz)', dict(mood='doomed', leave=-3000, slack=-47, train='1530', nowS=15 * 3600 + 32 * 60, walk=7), {'dim': True}),
+    ('버튼 누르면 쟈철이 깜짝', dict(mood='free', leave=5400, slack=40, train='1650', nowS=14 * 3600 + 32 * 60, walk=7, face='FACE_4', variant=1), {}),
     ('연결 전', dict(mood='wait', leave=0, slack=0, train='----', nowS=0, walk=0), {}),
 ]
 
