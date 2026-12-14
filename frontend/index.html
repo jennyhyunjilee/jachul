@@ -2633,14 +2633,18 @@ async function connectArduino(){
 }
 $("arduinoBtn").addEventListener("click", connectArduino);
 // OLED 잔소리 알리미(arduino/jachul_oled)에 1초마다 지금 상황을 보냄:
-// OLED:<상태>,<나갈 때까지 초>,<여유 분(지각이면 -)>,<탈 열차 HHMM>,<지금 하루 중 초>,<집→역 도보 분>
+// OLED:<상태>,<나갈 때까지 초>,<여유 분(지각이면 -)>,<탈 열차 HHMM>,<지금 하루 중 초>,<집→역 도보 분>,<들어오는 열차들>
+//   들어오는 열차들: 타는 역 도착까지 남은 초를 / 로 이음 (실시간 + 없으면 배차 간격 추정), 내 열차 뒤엔 *
 function sendOled(){
   if(!serial) return;
   const t = now(), T = new Date(t), nowS = T.getHours()*3600 + T.getMinutes()*60 + T.getSeconds();
   if(!ready()) return serialSend(`OLED:none,0,0,----,${nowS},0`);
   const p = plan(), md = moodOf(p), first = p.sim.legs[0], B = new Date(first.board);
   const tr = String(B.getHours()).padStart(2, "0") + String(B.getMinutes()).padStart(2, "0");
-  serialSend(`OLED:${md.k},${Math.round((p.leave - t)/1000)},${Math.round(md.sl)},${tr},${nowS},${Math.round(s.walkTo) || 0}`);
+  const trains = liveTrains(first).filter(x => x.at > t - 20000).map(x => x.at);
+  for(let tt = trains.length ? trains[trains.length-1] + 1000 : t; trains.length < 4; ){ const at = nextTrain(first, tt, true); trains.push(at); tt = at + 1000; }
+  const list = trains.slice(0, 4).map(at => Math.round((at - t)/1000) + (at === first.board ? "*" : "")).join("/");
+  serialSend(`OLED:${md.k},${Math.round((p.leave - t)/1000)},${Math.round(md.sl)},${tr},${nowS},${Math.round(s.walkTo) || 0},${list}`);
 }
 // 다른 장치·콘솔에서 부를 수 있게
 window.jachul = {alarm: () => openAlarm(), mood: () => ready() ? serialMood(moodOf(plan()).k) : null};

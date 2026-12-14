@@ -3,13 +3,14 @@
 // 쟈철 웹(크롬·엣지)에서 ⚙ 설정 > '아두이노 연결'을 누르고 이 보드 포트를 고르면,
 // 웹이 1초마다 지금 상황을 보내주고 OLED가 잔소리를 그린다. 라이브러리 설치 필요 없음 (SPI만 씀).
 //
-//  ┌──────┬───────────────────────┐
-//  │ (쟈철 │ 준비해. 지금.          │  ← 쟈철 열차 캐릭터가 말풍선으로 잔소리
-//  │  얼굴)│ 12분 뒤 나가           │     (얼굴 표정도 상태 따라: 웃음→놀람→비명→잠)
-//  │ ⌂   (내 캐릭터)→           ⚑  │  ← 나갈 시간이 다가올수록 역 쪽으로 달려감
-//  │ ······························ │
-//  │ 14:50 열차              14:30  │  ← 탈 열차 · 지금 시각
-//  └────────────────────────────────┘
+//  ┌────────┬────────────────────────┐
+//  │ 쟈철   │ 준비해. 지금.          │  ← 쟈철 열차 캐릭터가 말풍선으로 잔소리 (표정도 바뀜)
+//  │ 열차   │ 12분 뒤 나가     14:30 │  ← 몇 분 뒤 나가 / 몇 분 지각 · 지금 시각
+//  │ 얼굴   └────────────────────────┤
+//  │ ▣→   ▣→  내열차4분 ▣→         ⚑│  ← 역으로 들어오는 진짜 열차들 (실시간)
+//  │ ⌂  (작은 나)→ · · · · · · · · ⚑│  ← 그 밑 길: 집에서 역으로 달려가는 나
+//  │ 14:50 열차              도보7분 │  ← 탈 열차 · 집→역 걷는 시간
+//  └──────────────────────────────────┘
 //  늦으면 화면 전체가 깜빡(빨강 대신), 왕창 늦으면 어둡게 + 캐릭터가 집에서 잠 (Zz)
 //
 // 배선 (우노 하드웨어 SPI):
@@ -17,10 +18,12 @@
 //   OLED CLK → D13     OLED MOSI → D11
 //   OLED RES → D8      OLED DC  → D9      OLED CS → D10
 //   (선택) 버튼 D2 ↔ GND : 누르면 웹에 알람 창 + 쟈철이 깜짝 놀람
-//   (선택) 부저 D4, LED 초록 D5 / 노랑 D6 / 빨강 D7 (저항 220Ω)
+//   (선택) 부저 D4, LED 초록 D5 / 노랑 D6 / 빨강 D7 / 파랑 D3 (각각 저항 220Ω)
+//          초록 여유 · 노랑 준비(나가야 할 땐 깜빡) · 빨강 늦음(왕창 늦으면 깜빡) · 파랑 내 열차 1분 안에 도착 (깜빡)
 //
 // 웹 → 아두이노 (한 줄씩, 9600):
-//   OLED:<상태>,<나갈 때까지 초>,<여유 분(지각이면 -)>,<열차 HHMM>,<지금 하루 중 초>,<도보 분>
+//   OLED:<상태>,<나갈 때까지 초>,<여유 분(지각이면 -)>,<열차 HHMM>,<지금 하루 중 초>,<도보 분>,<들어오는 열차들>
+//     들어오는 열차들: 역 도착까지 남은 초를 / 로 이음, 내가 탈 열차 뒤엔 * (예: 95/420*/780)
 //     상태: free soon prep go late doomed none
 //   MOOD:<상태>   ALARM:<상태>   (예전 방식도 그대로 받음)
 // 아두이노 → 웹: ALARM (버튼)
@@ -29,7 +32,7 @@
 #include "glyphs.h"
 
 const uint8_t PIN_CS = 10, PIN_DC = 9, PIN_RST = 8;
-const uint8_t BTN = 2, BUZZ = 4, LED_G = 5, LED_Y = 6, LED_R = 7;
+const uint8_t BTN = 2, LED_B = 3, BUZZ = 4, LED_G = 5, LED_Y = 6, LED_R = 7;
 
 // ---- 받은 상황 ----
 char mood[8] = "none";
@@ -38,6 +41,7 @@ int slackMin = 0, walkMin = 0;
 char train[5] = "----";
 unsigned long gotAt = 0;           // 마지막으로 받은 millis
 bool everGot = false;
+int etaBase[4]; uint8_t nTrains = 0; int8_t mineIdx = -1;   // 역으로 들어오는 열차 (받은 순간 기준 초)
 
 // ---- SH1106 (SPI) ----
 uint8_t buf[128];
@@ -93,18 +97,18 @@ int hhmm(int x, int y, int h, int m) {
   return x;
 }
 
-void bubble() {   // 쟈철 얼굴 옆 말풍선 (모서리 깎은 픽셀 상자 + 얼굴 쪽 꼬리), 두 줄
-  hline(34, 125, 0); hline(34, 125, 28); vline(32, 2, 26); vline(127, 2, 26);
-  px(33, 1); px(126, 1); px(33, 27); px(126, 27);
-  px(31, 7); px(30, 8); px(31, 9);   // 꼬리
+void bubble() {   // 쟈철 얼굴 옆 말풍선 (모서리 깎은 픽셀 상자 + 얼굴 쪽 꼬리)
+  hline(36, 125, 0); hline(36, 125, 13); vline(34, 2, 11); vline(127, 2, 11);
+  px(35, 1); px(126, 1); px(35, 12); px(126, 12);
+  px(33, 5); px(32, 6); px(33, 7);   // 꼬리
 }
 void house(int x, int y) {   // 집 (8x9)
   for (int i = 0; i < 4; i++) hline(x + 3 - i, x + 4 + i, y + i);
   vline(x + 1, y + 4, y + 8); vline(x + 6, y + 4, y + 8); hline(x + 1, x + 6, y + 8);
   vline(x + 3, y + 6, y + 8); vline(x + 4, y + 6, y + 8);
 }
-void station(int x, int y) {   // 역 깃발
-  vline(x, y, y + 14); fillRect(x + 1, y, 7, 5);
+void station(int x, int y) {   // 역 깃발 (열차 줄부터 내 길까지 이어진 기둥)
+  vline(x, y, y + 26); fillRect(x + 1, y, 6, 4);
 }
 
 // ---- 지금 상태 계산 ----
@@ -126,16 +130,17 @@ const uint8_t* phrase(uint8_t v) {
 unsigned long pokedAt = 0;   // 버튼 누른 시각 (잠깐 놀란 얼굴)
 
 const uint8_t* face(unsigned long ms, bool ready) {
-  // 쟈철 열차 얼굴: 여유 웃음 → 준비 → 나가 → 늦음(비명, 입 벌렸다 오므렸다) → 왕창 늦음(눈 감고 불 꺼짐)
+  // 쟈철 열차 얼굴 (웹 그림 그대로): 여유 웃음 → 준비 → 나가 → 늦음 비명(입 벌렸다 오므렸다) → 왕창 늦음 눈 감고 불 꺼짐
   if (ready && is("doomed")) return FACES[5];
   if (ms - pokedAt < 2500) return FACES[(ms / 150) % 2 ? 3 : 4];
   if (ready && is("late")) return FACES[(ms / 300) % 2 ? 3 : 4];
   if (ms % 4000 < 160) return FACE_BLINK;   // 4초마다 눈 깜빡
-  if (!ready) return FACES[0];
-  if (is("go")) return FACES[2];
-  if (is("prep")) return FACES[1];
+  if (ready && is("go")) return FACES[2];
+  if (ready && is("prep")) return FACES[1];
   return FACES[0];
 }
+
+const int STATION_X = 120, TRAIN_Y = 38, PATH_Y = 52;   // 역 위치, 열차 줄 높이, 내 길 높이
 
 void drawScene() {
   unsigned long ms = millis();
@@ -145,17 +150,20 @@ void drawScene() {
   uint8_t variant = ((nowS / 8) + (ms - pokedAt < 2500)) % 2;
   bool late = is("late"), doomed = is("doomed"), ready = !stale() && !is("none");
 
-  // 1) 쟈철 얼굴 + 말풍선 (윗줄 잔소리, 아랫줄 몇 분 뒤 나가 / 몇 분 지각)
-  bmp(0, 2 + (!doomed && (ms / 500) % 2), face(ms, ready));   // 살짝 둥실둥실
+  // 1) 쟈철 얼굴 + 말풍선 잔소리
+  bmp(0, (!doomed && (ms / 500) % 2), face(ms, ready));   // 살짝 둥실둥실
   bubble();
   const uint8_t* ph = phrase(variant);
-  bmp(34 + (93 - bmpW(ph)) / 2, 2, ph);
-  if (!ready) {   // 연결 전·목표 없음: 길 위에 캐릭터만 서 있음
-    bmp(55, 31, KID_A);
-    hline(0, 127, 49);
+  bmp(35 + (92 - bmpW(ph)) / 2, 2, ph);
+
+  // 2) 몇 분 뒤 나가 / 몇 분 지각 · 지금 시각
+  int y2 = 16, x2 = 37;
+  if (everGot) hhmm(128 - 5 * DIGIT_W, y2, nowS / 3600, (nowS / 60) % 60);
+  if (!ready) {   // 연결 전·목표 없음: 길 위에 나만 서 있음
+    hline(0, 127, PATH_Y);
+    bmp(60, PATH_Y - 11, ME_A);
     return;
   }
-  int y2 = 15, x2 = 38;
   if (late || doomed) {
     int x = num(x2, y2, slackMin < 0 ? -slackMin : slackMin);
     bmp(x + 1, y2, L_LATE);
@@ -170,26 +178,55 @@ void drawScene() {
     } else { int x = num(x2, y2, m); bmp(x + 1, y2, L_LEAVE); }
   }
 
-  // 2) 집 ─ 내 캐릭터 ─ 역: 나갈 시간이 다가올수록 역 쪽으로
-  house(0, 40);
-  station(119, 34);
-  for (int x = 0; x < 128; x += 3) px(x, 49);   // 점선 길
-  hline(0, 9, 49); hline(116, 127, 49);
-  int cx;
-  if (doomed) cx = 10;                                         // 집에서 안 나감
-  else if (late || leave <= 0) cx = 98;                        // 이미 역 앞
-  else { long l = leave > 3600 ? 3600 : leave; cx = 10 + (long)(88L * (3600 - l) / 3600); }   // 1시간 전부터 역 쪽으로
-  bool running = !doomed && !is("free");
-  bool frameB = running && (ms / (late || is("go") ? 180 : 350)) % 2;
-  bmp(cx, 31, frameB ? KID_B : KID_A);
-  if (doomed && (ms / 700) % 2) bmp(cx + 20, 33, L_ZZ);       // 쿨쿨
-
-  // 3) 탈 열차 · 지금 시각
-  if (train[0] != '-') {
-    int x = hhmm(0, 52, (train[0] - '0') * 10 + train[1] - '0', (train[2] - '0') * 10 + train[3] - '0');
-    bmp(x + 3, 52, L_TRAIN);
+  // 3) 역으로 들어오는 진짜 열차들: 도착까지 남은 시간만큼 왼쪽에 (10분 = 왼쪽 끝). 10분 넘게 남은 건 끝에 하나만
+  station(STATION_X, TRAIN_Y - 12);
+  hline(0, STATION_X - 1, TRAIN_Y);
+  int lastX = 999;
+  bool farShown = false;
+  for (uint8_t i = 0; i < nTrains; i++) {
+    long eta = etaBase[i] - el;
+    if (eta < -20) continue;                       // 이미 떠남
+    if (eta > 600 && farShown) continue;
+    if (eta > 600) farShown = true;
+    long e = eta < 0 ? 0 : eta > 600 ? 600 : eta;
+    int x = STATION_X - 12 - (int)(e * (STATION_X - 12) / 600);
+    bool mine = i == mineIdx;
+    if (!mine && lastX - x < 12) continue;         // 겹치면 생략 (내 열차는 항상 그림)
+    lastX = x;
+    if (!mine || (ms / 400) % 2 || eta > 60) bmp(x, TRAIN_Y - 8, TRAIN);   // 내 열차가 1분 안이면 깜빡
+    if (mine) {   // 옆에 "N분" (곧 오면 "내 열차")
+      long m = (eta + 59) / 60;
+      const bool soon = eta <= 30;
+      int w = soon ? bmpW(L_MINE) : (m >= 10 ? 2 : 1) * DIGIT_W + bmpW(L_MIN);
+      int lx = x + 13; if (lx + w > STATION_X - 2) lx = x - w - 2; if (lx < 0) lx = 0;
+      if (soon) bmp(lx, TRAIN_Y - 10, L_MINE);
+      else { int xx = num(lx, TRAIN_Y - 10, m); bmp(xx, TRAIN_Y - 10, L_MIN); }
+    }
   }
-  hhmm(128 - 5 * DIGIT_W, 52, nowS / 3600, (nowS / 60) % 60);
+
+  // 4) 그 밑 길: 집 → 작은 나 → 역 (나갈 시간이 다가올수록 역 쪽으로)
+  for (int x = 0; x < STATION_X; x += 3) px(x, PATH_Y);
+  house(0, PATH_Y - 9);
+  int cx;
+  if (doomed) cx = 10;                                          // 집에서 안 나감
+  else if (late || leave <= 0) cx = STATION_X - 10;             // 역 앞
+  else { long l = leave > 3600 ? 3600 : leave; cx = 10 + (long)(STATION_X - 20) * (3600 - l) / 3600; }   // 1시간 전부터 역 쪽으로
+  bool running = !doomed && !is("free");
+  bool frameB = running && (ms / (late || is("go") ? 160 : 320)) % 2;
+  bmp(cx, PATH_Y - 11, frameB ? ME_B : ME_A);
+  if (doomed && (ms / 700) % 2) bmp(cx + 10, PATH_Y - 11, L_ZZ);   // 쿨쿨
+
+  // 5) 탈 열차 · 도보
+  int yb = 54;
+  if (train[0] != '-') {
+    int x = hhmm(0, yb, (train[0] - '0') * 10 + train[1] - '0', (train[2] - '0') * 10 + train[3] - '0');
+    bmp(x + 3, yb, L_TRAIN);
+  }
+  if (walkMin > 0) {
+    int w = bmpW(L_WALK) + 1 + (walkMin >= 10 ? 2 : 1) * DIGIT_W + bmpW(L_MIN);
+    int x = 128 - w;
+    x += bmp(x, yb, L_WALK) + 1; x = num(x, yb, walkMin); bmp(x, yb, L_MIN);
+  }
 }
 
 void render() {
@@ -211,22 +248,32 @@ void render() {
 }
 
 // ---- 웹에서 온 줄 읽기 ----
-char line[72]; uint8_t len = 0;
+char line[96]; uint8_t len = 0;
 
 void beep(int times) { for (int i = 0; i < times; i++) { tone(BUZZ, 880, 90); delay(130); } }
 
 void handleLine() {
   line[len] = 0;
   if (strncmp(line, "OLED:", 5) == 0) {
-    char* f[6]; int n = 0; char* p = line + 5;
+    char* f[7]; int n = 0; char* p = line + 5;
     f[n++] = p;
-    while (*p && n < 6) { if (*p == ',') { *p = 0; f[n++] = p + 1; } p++; }
-    if (n == 6) {
+    while (*p && n < 7) { if (*p == ',') { *p = 0; f[n++] = p + 1; } p++; }
+    if (n >= 6) {
       bool newDoom = strcmp(f[0], "doomed") == 0 && strcmp(mood, "doomed") != 0;
       strncpy(mood, f[0], 7); mood[7] = 0;
       leaveBase = atol(f[1]); slackMin = atoi(f[2]);
       strncpy(train, f[3], 4); train[4] = 0;
       nowBase = atol(f[4]); walkMin = atoi(f[5]);
+      nTrains = 0; mineIdx = -1;
+      if (n == 7) {   // 95/420*/780
+        char* q = f[6];
+        while (*q && nTrains < 4) {
+          etaBase[nTrains] = atoi(q);
+          while (*q && *q != '/') { if (*q == '*') mineIdx = nTrains; q++; }
+          nTrains++;
+          if (*q == '/') q++;
+        }
+      }
       gotAt = millis(); everGot = true;
       if (newDoom) beep(3);
     }
@@ -243,6 +290,8 @@ void leds() {
   digitalWrite(LED_G, ok && (is("free") || is("soon")));
   digitalWrite(LED_Y, ok && (is("prep") || (is("go") && blink)));
   digitalWrite(LED_R, ok && (is("late") || (is("doomed") && blink)));
+  long mineEta = mineIdx >= 0 ? etaBase[mineIdx] - secsSince() : 9999;
+  digitalWrite(LED_B, ok && mineEta >= -10 && mineEta <= 60 && (millis() / 200) % 2);
 }
 
 bool lastBtn = HIGH; unsigned long lastPress = 0, lastDraw = 0;
@@ -250,7 +299,7 @@ bool lastBtn = HIGH; unsigned long lastPress = 0, lastDraw = 0;
 void setup() {
   Serial.begin(9600);
   pinMode(BTN, INPUT_PULLUP); pinMode(BUZZ, OUTPUT);
-  pinMode(LED_G, OUTPUT); pinMode(LED_Y, OUTPUT); pinMode(LED_R, OUTPUT);
+  pinMode(LED_G, OUTPUT); pinMode(LED_Y, OUTPUT); pinMode(LED_R, OUTPUT); pinMode(LED_B, OUTPUT);
   oledInit();
 }
 
