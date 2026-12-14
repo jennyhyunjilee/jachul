@@ -3,14 +3,13 @@
 // 쟈철 웹(크롬·엣지)에서 ⚙ 설정 > '아두이노 연결'을 누르고 이 보드 포트를 고르면,
 // 웹이 1초마다 지금 상황을 보내주고 OLED가 잔소리를 그린다. 라이브러리 설치 필요 없음 (SPI만 씀).
 //
-//  ┌────────┬────────────────────────┐
-//  │ 쟈철   │ 준비해. 지금.          │  ← 쟈철 열차 캐릭터가 말풍선으로 잔소리 (표정도 바뀜)
-//  │ 열차   │ 12분 뒤 나가           │  ← 몇 분 뒤 나가 / 몇 분 지각
-//  │ 얼굴   └────────────────────────┤
-//  │                            4분  │  ← 내 열차가 역에 오기까지 (실시간, 곧 오면 "도착!")
-//  │ ⌂   (나)→                    ▣  │  ← 길 끝 목적지 = 내 열차. 나갈 시간이 다가올수록 내가 열차 쪽으로
+//  ┌──────────────────────────┬──────┐
+//  │ 준비해. 지금.             │ 쟈철 │  ← 오른쪽 위 쟈철 열차 캐릭터가 말풍선으로 잔소리 (표정도 바뀜)
+//  ├──────────────────────────┘ 얼굴 │
+//  │ ██ 분 뒤 나가                   │  ← 몇 분 뒤 나가야 하는지 크게 (지각이면 "8분 지각")
+//  │                            4분  │  ← 내 열차가 오기까지 (실시간, 곧 오면 "도착!")
+//  │ ⌂  (나) 14:30 →              ▣  │  ← 집에서 내 열차로 달려가는 나 + 옆에 지금 시각
 //  │ ─────────────────────────────── │
-//  │ 14:50 열차                14:30 │  ← 탈 열차 · 지금 시각
 //  └──────────────────────────────────┘
 //  늦으면 화면 전체가 깜빡(빨강 대신), 왕창 늦으면 어둡게 + 캐릭터가 집에서 잠 (Zz)
 //
@@ -98,10 +97,28 @@ int hhmm(int x, int y, int h, int m) {
   return x;
 }
 
-void bubble() {   // 쟈철 얼굴 옆 말풍선 (모서리 깎은 픽셀 상자 + 얼굴 쪽 꼬리)
-  hline(36, 125, 0); hline(36, 125, 13); vline(34, 2, 11); vline(127, 2, 11);
-  px(35, 1); px(126, 1); px(35, 12); px(126, 12);
-  px(33, 5); px(32, 6); px(33, 7);   // 꼬리
+// 2배 크게 (큰 숫자·큰 글씨)
+int bmp2(int x, int y, const uint8_t* b) {
+  int w = pgm_read_byte(b), h = pgm_read_byte(b + 1), bpr = (w + 7) / 8;
+  int pageTop = curPage * 8;
+  if (y + h * 2 <= pageTop || y >= pageTop + 8) return w * 2;
+  for (int j = 0; j < h; j++)
+    for (int i = 0; i < w; i++)
+      if (pgm_read_byte(b + 2 + j * bpr + i / 8) & (0x80 >> (i & 7))) {
+        px(x + i * 2, y + j * 2); px(x + i * 2 + 1, y + j * 2); px(x + i * 2, y + j * 2 + 1); px(x + i * 2 + 1, y + j * 2 + 1);
+      }
+  return w * 2;
+}
+int num2(int x, int y, long n) {
+  char s[8]; ltoa(n, s, 10);
+  for (char* p = s; *p; p++) x += bmp2(x, y, DIGITS[*p - '0']);
+  return x;
+}
+
+void bubble() {   // 오른쪽 쟈철 얼굴을 향한 말풍선 (모서리 깎은 픽셀 상자 + 오른쪽 꼬리)
+  hline(2, 89, 0); hline(2, 89, 13); vline(0, 2, 11); vline(91, 2, 11);
+  px(1, 1); px(90, 1); px(1, 12); px(90, 12);
+  px(92, 5); px(93, 6); px(92, 7);   // 꼬리
 }
 void house(int x, int y) {   // 집 (8x9)
   for (int i = 0; i < 4; i++) hline(x + 3 - i, x + 4 + i, y + i);
@@ -138,7 +155,7 @@ const uint8_t* face(unsigned long ms, bool ready) {
   return FACES[0];
 }
 
-const int DEST_X = 114, LANE_Y = 50;   // 길 끝 내 열차 위치, 길 높이
+const int DEST_X = 115, LANE_Y = 62, FACE_X = 96;   // 길 끝 내 열차, 길 높이, 쟈철 얼굴 위치
 
 void drawScene() {
   unsigned long ms = millis();
@@ -148,34 +165,35 @@ void drawScene() {
   uint8_t variant = ((nowS / 8) + (ms - pokedAt < 2500)) % 2;
   bool late = is("late"), doomed = is("doomed"), ready = !stale() && !is("none");
 
-  // 1) 쟈철 얼굴 + 말풍선 잔소리
-  bmp(0, (!doomed && (ms / 500) % 2), face(ms, ready));   // 살짝 둥실둥실
+  // 1) 오른쪽 위 쟈철 얼굴 + 왼쪽 말풍선 잔소리
+  bmp(FACE_X, (!doomed && (ms / 500) % 2), face(ms, ready));   // 살짝 둥실둥실
   bubble();
   const uint8_t* ph = phrase(variant);
-  bmp(35 + (92 - bmpW(ph)) / 2, 2, ph);
+  bmp(1 + (90 - bmpW(ph)) / 2, 2, ph);
 
-  // 2) 몇 분 뒤 나가 / 몇 분 지각 · 지금 시각
-  int y2 = 16, x2 = 37;
   if (!ready) {   // 연결 전·목표 없음: 길 위에 나만 서 있음
     hline(0, 127, LANE_Y);
-    bmp(55, LANE_Y - 18, KID_A);
+    bmp(40, LANE_Y - 18, KID_A);
     return;
   }
+
+  // 2) 몇 분 뒤 나가 — 큰 숫자 (지각이면 "8분 지각", 1시간 넘으면 "1:30 뒤 나가")
+  int yb = 17, yl = yb + 10;   // 큰 숫자 위, 옆 작은 글씨는 아래쪽에 맞춤
   if (late || doomed) {
-    int x = num(x2, y2, slackMin < 0 ? -slackMin : slackMin);
-    bmp(x + 1, y2, L_LATE);
+    int x = num2(0, yb, slackMin < 0 ? -slackMin : slackMin);
+    bmp(x + 2, yl, L_LATE);
   } else if (leave <= 0) {
-    bmp(x2, y2, L_GONOW);
+    bmp2(0, yb, L_GONOW);
   } else {
     long m = (leave + 59) / 60;
-    if (m >= 60) {   // "1:30 뒤 나가"
-      int x = num(x2, y2, m / 60); x += bmp(x, y2, DIGITS[10]);
-      x += bmp(x, y2, DIGITS[m % 60 / 10]); x += bmp(x, y2, DIGITS[m % 10]);
-      bmp(x + 2, y2, L_HLEAVE);
-    } else { int x = num(x2, y2, m); bmp(x + 1, y2, L_LEAVE); }
+    if (m >= 60) {
+      int x = num2(0, yb, m / 60); x += bmp2(x, yb, DIGITS[10]);
+      x += bmp2(x, yb, DIGITS[m % 60 / 10]); x += bmp2(x, yb, DIGITS[m % 10]);
+      bmp(x + 2, yl, L_HLEAVE);
+    } else { int x = num2(0, yb, m); bmp(x + 2, yl, L_LEAVE); }
   }
 
-  // 3) 길: 왼쪽 집 → 나 → 길 끝 내 열차 (그 위에 몇 분 뒤 오는지)
+  // 3) 길: 집 → 나(옆에 지금 시각) → 길 끝 내 열차 (위에 몇 분 뒤 오는지)
   hline(0, 127, LANE_Y);
   house(0, LANE_Y - 9);
   long mineEta;   // 내 열차 도착까지 (실시간 있으면 그걸로, 없으면 탈 열차 시각으로)
@@ -186,10 +204,9 @@ void drawScene() {
   } else mineEta = -9999;
   bool arriving = mineEta >= -20 && mineEta <= 60;
   if (!arriving || (ms / 300) % 2) bmp(DEST_X, LANE_Y - 8, TRAIN);   // 내 열차 (1분 안이면 깜빡)
-  if (mineEta >= -20) {
+  if (mineEta >= -20) {   // "4분" / 1시간 넘으면 "1:05" / 곧 오면 "도착!" (깜빡)
     long m = (mineEta + 59) / 60;
     bool soon = mineEta <= 30;
-    // "4분" / 1시간 넘으면 "1:05" / 곧 오면 "도착!" (깜빡)
     int nw = m >= 60 ? (m / 60 >= 10 ? 5 : 4) * DIGIT_W : (m >= 10 ? 2 : 1) * DIGIT_W + bmpW(L_MIN);
     int w = soon ? bmpW(L_ARRIVE) : nw;
     int lx = DEST_X + 5 - w / 2; if (lx + w > 127) lx = 127 - w;
@@ -201,22 +218,16 @@ void drawScene() {
       else { xx = num(xx, ly, m); bmp(xx, ly, L_MIN); }
     }
   }
+  const int CX_MAX = DEST_X - 18 - 5 * DIGIT_W - 8;   // 나 + 시각 태그가 열차 글씨랑 안 겹치게
   int cx;
-  if (doomed) cx = 9;                                           // 집에서 안 나감
-  else if (late || leave <= 0) cx = DEST_X - 32;                // 열차 바로 앞
-  else { long l = leave > 3600 ? 3600 : leave; cx = 9 + (long)(DEST_X - 32 - 9) * (3600 - l) / 3600; }   // 1시간 전부터 쟈철 쪽으로
+  if (doomed) cx = 10;                                          // 집에서 안 나감
+  else if (late || leave <= 0) cx = CX_MAX;                     // 열차 바로 앞
+  else { long l = leave > 3600 ? 3600 : leave; cx = 10 + (long)(CX_MAX - 10) * (3600 - l) / 3600; }   // 1시간 전부터 열차 쪽으로
   bool running = !doomed && !is("free");
   bool frameB = running && (ms / (late || is("go") ? 180 : 350)) % 2;
   bmp(cx, LANE_Y - 18, frameB ? KID_B : KID_A);
-  if (doomed && (ms / 700) % 2) bmp(cx + 20, LANE_Y - 16, L_ZZ);   // 쿨쿨
-
-  // 5) 탈 열차 · 도보
-  int yb = 53;
-  if (train[0] != '-') {
-    int x = hhmm(0, yb, (train[0] - '0') * 10 + train[1] - '0', (train[2] - '0') * 10 + train[3] - '0');
-    bmp(x + 3, yb, L_TRAIN);
-  }
-  hhmm(128 - 5 * DIGIT_W, yb, nowS / 3600, (nowS / 60) % 60);   // 지금 시각
+  hhmm(cx + 20, LANE_Y - 10, nowS / 3600, (nowS / 60) % 60);   // 내 옆에 지금 시각
+  if (doomed && (ms / 700) % 2) bmp(cx + 20, LANE_Y - 21, L_ZZ);   // 쿨쿨
 }
 
 void render() {

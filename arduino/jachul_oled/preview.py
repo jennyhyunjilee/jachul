@@ -47,33 +47,48 @@ class Screen:
 
 
 FACE_OF = {'free': 'FACE_0', 'soon': 'FACE_0', 'prep': 'FACE_1', 'go': 'FACE_2', 'late': 'FACE_4', 'doomed': 'FACE_5'}
-DEST_X, LANE_Y = 114, 50
+DEST_X, LANE_Y, FACE_X = 115, 62, 96
+
+
+def bmp2(s, x, y, b):
+    w, h = b[0], b[1]; bpr = (w + 7) // 8
+    for j in range(h):
+        for i in range(w):
+            if b[2 + j * bpr + i // 8] & (0x80 >> (i & 7)):
+                for dx in (0, 1):
+                    for dy in (0, 1): s.px(x + i * 2 + dx, y + j * 2 + dy)
+    return w * 2
+
+
+def num2(s, x, y, n):
+    for ch in str(n): x += bmp2(s, x, y, DIGITS[int(ch)])
+    return x
 
 
 def scene(mood, leave, slack, train, nowS, walk, mine_eta=None, frame_b=False, zz=True, variant=0, face=None):
     s = Screen()
     late, doomed = mood == 'late', mood == 'doomed'
     ready = mood in FACE_OF
-    s.bmp(0, 0, G[face or FACE_OF.get(mood, 'FACE_0')])
-    s.hline(36, 125, 0); s.hline(36, 125, 13); s.vline(34, 2, 11); s.vline(127, 2, 11)
-    for p in [(35, 1), (126, 1), (35, 12), (126, 12), (33, 5), (32, 6), (33, 7)]: s.px(*p)
+    s.bmp(FACE_X, 0, G[face or FACE_OF.get(mood, 'FACE_0')])
+    s.hline(2, 89, 0); s.hline(2, 89, 13); s.vline(0, 2, 11); s.vline(91, 2, 11)
+    for p in [(1, 1), (90, 1), (1, 12), (90, 12), (92, 5), (93, 6), (92, 7)]: s.px(*p)
     ph = {'free': 'FREE', 'soon': 'SOON', 'prep': 'PREP', 'go': 'GO', 'late': 'LATE', 'doomed': 'DOOM'}
     b = G[f'M_{ph[mood]}{variant}'] if ready else G['M_NONE' if mood == 'none' else 'M_WAIT']
-    s.bmp(35 + (92 - b[0]) // 2, 2, b)
-    y2, x2 = 16, 37
+    s.bmp(1 + (90 - b[0]) // 2, 2, b)
     if not ready:
-        s.hline(0, 127, LANE_Y); s.bmp(55, LANE_Y - 18, G['KID_A'])
+        s.hline(0, 127, LANE_Y); s.bmp(40, LANE_Y - 18, G['KID_A'])
         return s
+    yb, yl = 17, 27
     if late or doomed:
-        x = s.num(x2, y2, abs(slack)); s.bmp(x + 1, y2, G['L_LATE'])
+        x = num2(s, 0, yb, abs(slack)); s.bmp(x + 2, yl, G['L_LATE'])
     elif leave <= 0:
-        s.bmp(x2, y2, G['L_GONOW'])
+        bmp2(s, 0, yb, G['L_GONOW'])
     else:
         m = (leave + 59) // 60
         if m >= 60:
-            x = s.num(x2, y2, m // 60); x += s.bmp(x, y2, DIGITS[10]); x += s.bmp(x, y2, DIGITS[m % 60 // 10]); x += s.bmp(x, y2, DIGITS[m % 10]); s.bmp(x + 2, y2, G['L_HLEAVE'])
+            x = num2(s, 0, yb, m // 60); x += bmp2(s, x, yb, DIGITS[10]); x += bmp2(s, x, yb, DIGITS[m % 60 // 10]); x += bmp2(s, x, yb, DIGITS[m % 10]); s.bmp(x + 2, yl, G['L_HLEAVE'])
         else:
-            x = s.num(x2, y2, m); s.bmp(x + 1, y2, G['L_LEAVE'])
+            x = num2(s, 0, yb, m); s.bmp(x + 2, yl, G['L_LEAVE'])
     s.hline(0, 127, LANE_Y)
     hx, hy = 0, LANE_Y - 9
     for i in range(4): s.hline(hx + 3 - i, hx + 4 + i, hy + i)
@@ -81,7 +96,6 @@ def scene(mood, leave, slack, train, nowS, walk, mine_eta=None, frame_b=False, z
     if mine_eta is None and train != '----':
         mine_eta = (int(train[:2]) * 3600 + int(train[2:]) * 60 - nowS)
     if mine_eta is None: mine_eta = -9999
-    arriving = -20 <= mine_eta <= 60
     s.bmp(DEST_X, LANE_Y - 8, G['TRAIN'])
     if mine_eta >= -20:
         m = (mine_eta + 59) // 60; soon = mine_eta <= 30
@@ -93,15 +107,13 @@ def scene(mood, leave, slack, train, nowS, walk, mine_eta=None, frame_b=False, z
             xx = lx
             if m >= 60: xx = s.num(xx, ly, m // 60); xx += s.bmp(xx, ly, DIGITS[10]); xx += s.bmp(xx, ly, DIGITS[m % 60 // 10]); s.bmp(xx, ly, DIGITS[m % 10])
             else: xx = s.num(xx, ly, m); s.bmp(xx, ly, G['L_MIN'])
-    if doomed: cx = 9
-    elif late or leave <= 0: cx = DEST_X - 32
-    else: cx = 9 + (DEST_X - 32 - 9) * (3600 - min(leave, 3600)) // 3600
+    CX_MAX = DEST_X - 18 - 5 * DIGIT_W - 8
+    if doomed: cx = 10
+    elif late or leave <= 0: cx = CX_MAX
+    else: cx = 10 + (CX_MAX - 10) * (3600 - min(leave, 3600)) // 3600
     s.bmp(cx, LANE_Y - 18, G['KID_B'] if frame_b and not doomed and mood != 'free' else G['KID_A'])
-    if doomed and zz: s.bmp(cx + 20, LANE_Y - 16, G['L_ZZ'])
-    yb = 53
-    if train != '----':
-        x = s.hhmm(0, yb, int(train[:2]), int(train[2:])); s.bmp(x + 3, yb, G['L_TRAIN'])
-    s.hhmm(128 - 5 * DIGIT_W, yb, nowS // 3600, nowS // 60 % 60)
+    s.hhmm(cx + 20, LANE_Y - 10, nowS // 3600, nowS // 60 % 60)
+    if doomed and zz: s.bmp(cx + 20, LANE_Y - 21, G['L_ZZ'])
     return s
 
 
