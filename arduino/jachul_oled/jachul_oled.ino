@@ -237,7 +237,7 @@ void render() {
   int8_t inv = late ? (millis() / 500) % 2 : 0;   // 늦으면 깜빡깜빡
   if (inv != lastInv) { cmd(inv ? 0xA7 : 0xA6); lastInv = inv; }
   int8_t dim = doomed;                              // 왕창 늦으면 어둡게
-  if (dim != lastDim) { cmd(0x81); cmd(dim ? 0x08 : 0xCF); lastDim = dim; }
+  if (dim != lastDim) { cmd(0x81); cmd(dim ? 0x40 : 0xCF); lastDim = dim; }
   for (curPage = 0; curPage < 8; curPage++) {
     memset(buf, 0, sizeof buf);
     drawScene();
