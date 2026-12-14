@@ -289,7 +289,9 @@ void handleLine() {
 void leds() {   // 흰색 LED 하나로 상태 표시 (밝기 0~255)
   unsigned long ms = millis();
   uint8_t v = 0;
-  if (!stale()) {
+  if (stale()) {   // 웹 연결 전에도 배선 확인되게: 아주 은은하게 천천히 숨쉬기
+    int p = ms % 4000; p = p < 2000 ? p : 4000 - p; v = 2 + p / 60;
+  } else {
     long mineEta = mineIdx >= 0 ? etaBase[mineIdx] - secsSince() : 9999;
     if (mineEta >= -10 && mineEta <= 60) v = (ms % 1000 < 90 || (ms % 1000 > 200 && ms % 1000 < 290)) ? 255 : 0;   // 내 열차 곧: 톡톡
     else if (is("free") || is("soon")) { int p = ms % 3000; p = p < 1500 ? p : 3000 - p; v = 8 + p / 25; }   // 숨쉬기
@@ -308,6 +310,7 @@ void setup() {
   pinMode(BTN, INPUT_PULLUP); pinMode(BUZZ, OUTPUT);
   pinMode(LED, OUTPUT);
   oledInit();
+  for (uint8_t i = 0; i < 3; i++) { analogWrite(LED, 255); delay(120); analogWrite(LED, 0); delay(120); }   // 켜질 때 LED 세 번 깜빡 (배선 확인용)
 }
 
 void loop() {
