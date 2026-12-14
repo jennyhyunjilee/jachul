@@ -157,7 +157,13 @@ void drawScene() {
 
   if (!ready) {   // 연결 전·목표 없음: 길 위에 나만 서 있음
     hline(0, 127, LANE_Y);
-    bmp(40, LANE_Y - 18, KID_A);
+    // 제자리에서 통통 점프 (1.4초마다 한 번, 최고 8픽셀), 착지하면 잠깐 움찔
+    unsigned long ph = ms % 1400;
+    int dy = 0;
+    if (ph < 440) dy = -(int)((long)ph * (440 - ph) * 32 / (440L * 440));   // 포물선: 가운데서 -8
+    else if (ph < 520) dy = 1;                                            // 착지 쿵
+    bmp(40, LANE_Y - 18 + dy, ph < 440 ? KID_A : KID_B);
+    if (ph < 440) hline(44, 52, LANE_Y + 1);                              // 뜬 동안 발밑 그림자
     return;
   }
 
