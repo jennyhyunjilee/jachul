@@ -47,10 +47,10 @@ class Screen:
 
 
 FACE_OF = {'free': 'FACE_0', 'soon': 'FACE_0', 'prep': 'FACE_1', 'go': 'FACE_2', 'late': 'FACE_4', 'doomed': 'FACE_5'}
-STATION_X, LANE_Y = 66, 50
+DEST_X, LANE_Y = 114, 50
 
 
-def scene(mood, leave, slack, train, nowS, walk, trains=(), mine=-1, frame_b=False, zz=True, variant=0, face=None):
+def scene(mood, leave, slack, train, nowS, walk, mine_eta=None, frame_b=False, zz=True, variant=0, face=None):
     s = Screen()
     late, doomed = mood == 'late', mood == 'doomed'
     ready = mood in FACE_OF
@@ -61,9 +61,8 @@ def scene(mood, leave, slack, train, nowS, walk, trains=(), mine=-1, frame_b=Fal
     b = G[f'M_{ph[mood]}{variant}'] if ready else G['M_NONE' if mood == 'none' else 'M_WAIT']
     s.bmp(35 + (92 - b[0]) // 2, 2, b)
     y2, x2 = 16, 37
-    if mood != 'wait': s.hhmm(128 - 5 * DIGIT_W, y2, nowS // 3600, nowS // 60 % 60)
     if not ready:
-        s.hline(0, 127, LANE_Y); s.bmp(STATION_X - 9, LANE_Y - 18, G['KID_A'])
+        s.hline(0, 127, LANE_Y); s.bmp(55, LANE_Y - 18, G['KID_A'])
         return s
     if late or doomed:
         x = s.num(x2, y2, abs(slack)); s.bmp(x + 1, y2, G['L_LATE'])
@@ -79,34 +78,30 @@ def scene(mood, leave, slack, train, nowS, walk, trains=(), mine=-1, frame_b=Fal
     hx, hy = 0, LANE_Y - 9
     for i in range(4): s.hline(hx + 3 - i, hx + 4 + i, hy + i)
     s.vline(hx + 1, hy + 4, hy + 8); s.vline(hx + 6, hy + 4, hy + 8); s.hline(hx + 1, hx + 6, hy + 8); s.vline(hx + 3, hy + 6, hy + 8); s.vline(hx + 4, hy + 6, hy + 8)
-    s.vline(STATION_X, LANE_Y - 16, LANE_Y - 1); s.fill(STATION_X + 1, LANE_Y - 16, 6, 4)
+    if mine_eta is None and train != '----':
+        mine_eta = (int(train[:2]) * 3600 + int(train[2:]) * 60 - nowS)
+    if mine_eta is None: mine_eta = -9999
+    arriving = -20 <= mine_eta <= 60
+    s.bmp(DEST_X, LANE_Y - 8, G['TRAIN'])
+    if mine_eta >= -20:
+        m = (mine_eta + 59) // 60; soon = mine_eta <= 30
+        nw = ((5 if m // 60 >= 10 else 4) * DIGIT_W) if m >= 60 else (2 if m >= 10 else 1) * DIGIT_W + G['L_MIN'][0]
+        w = G['L_ARRIVE'][0] if soon else nw
+        lx = min(DEST_X + 5 - w // 2, 127 - w); ly = LANE_Y - 19
+        if soon: s.bmp(lx, ly, G['L_ARRIVE'])
+        else:
+            xx = lx
+            if m >= 60: xx = s.num(xx, ly, m // 60); xx += s.bmp(xx, ly, DIGITS[10]); xx += s.bmp(xx, ly, DIGITS[m % 60 // 10]); s.bmp(xx, ly, DIGITS[m % 10])
+            else: xx = s.num(xx, ly, m); s.bmp(xx, ly, G['L_MIN'])
     if doomed: cx = 9
-    elif late or leave <= 0: cx = STATION_X - 19
-    else: cx = 9 + (STATION_X - 19 - 9) * (3600 - min(leave, 3600)) // 3600
+    elif late or leave <= 0: cx = DEST_X - 32
+    else: cx = 9 + (DEST_X - 32 - 9) * (3600 - min(leave, 3600)) // 3600
     s.bmp(cx, LANE_Y - 18, G['KID_B'] if frame_b and not doomed and mood != 'free' else G['KID_A'])
     if doomed and zz: s.bmp(cx + 20, LANE_Y - 16, G['L_ZZ'])
-    TX0, TX1 = STATION_X + 2, 127 - 11
-    lastX, far = -99, False
-    for i, eta in enumerate(trains):
-        if eta < -20 or (eta > 600 and far): continue
-        if eta > 600: far = True
-        e = max(0, min(600, eta)); x = TX0 + e * (TX1 - TX0) // 600
-        if i != mine and x - lastX < 12: continue
-        lastX = x
-        s.bmp(x, LANE_Y - 8, G['TRAIN'])
-        if i == mine:
-            m = (eta + 59) // 60; soon = eta <= 30
-            w = G['L_MINE'][0] if soon else (2 if m >= 10 else 1) * DIGIT_W + G['L_MIN'][0]
-            lx = min(max(x + 5 - w // 2, TX0), 127 - w)
-            if soon: s.bmp(lx, LANE_Y - 21, G['L_MINE'])
-            else: xx = s.num(lx, LANE_Y - 21, m); s.bmp(xx, LANE_Y - 21, G['L_MIN'])
-            s.px(x + 5, LANE_Y - 9); s.px(x + 4, LANE_Y - 10); s.px(x + 6, LANE_Y - 10)
     yb = 53
     if train != '----':
         x = s.hhmm(0, yb, int(train[:2]), int(train[2:])); s.bmp(x + 3, yb, G['L_TRAIN'])
-    if walk > 0:
-        w = G['L_WALK'][0] + 1 + (2 if walk >= 10 else 1) * DIGIT_W + G['L_MIN'][0]
-        x = 128 - w; x += s.bmp(x, yb, G['L_WALK']) + 1; x = s.num(x, yb, walk); s.bmp(x, yb, G['L_MIN'])
+    s.hhmm(128 - 5 * DIGIT_W, yb, nowS // 3600, nowS // 60 % 60)
     return s
 
 
@@ -119,12 +114,12 @@ def svg(s, inverse=False, dim=False):
 
 
 STATES = [
-    ('여유 (1시간 넘게 남음)', dict(mood='free', leave=5400, slack=40, train='1650', nowS=14 * 3600 + 32 * 60, walk=7, trains=(150, 470, 1600), mine=-1), {}),
-    ('준비 (12분 뒤 나가, 내 열차는 아직 멀리)', dict(mood='prep', leave=720, slack=6, train='1450', nowS=14 * 3600 + 30 * 60, walk=7, trains=(80, 1200), mine=1, frame_b=True), {}),
-    ('나가 (내 열차 4분 뒤 도착)', dict(mood='go', leave=-20, slack=2, train='1446', nowS=14 * 3600 + 42 * 60, walk=7, trains=(240, 620), mine=0, variant=1), {}),
-    ('늦음 (화면 깜빡: 반전된 순간)', dict(mood='late', leave=-600, slack=-8, train='1458', nowS=14 * 3600 + 52 * 60, walk=7, trains=(40, 330), mine=1), {'inverse': True}),
-    ('왕창 늦음 (어둡게 + 집에서 Zz)', dict(mood='doomed', leave=-3000, slack=-47, train='1530', nowS=15 * 3600 + 32 * 60, walk=7, trains=(120, 540), mine=-1), {'dim': True}),
-    ('버튼 누르면 쟈철이 깜짝', dict(mood='free', leave=5400, slack=40, train='1650', nowS=14 * 3600 + 32 * 60, walk=7, trains=(150, 470), face='FACE_4', variant=1), {}),
+    ('여유 (1시간 넘게 남음)', dict(mood='free', leave=5400, slack=40, train='1650', nowS=14 * 3600 + 32 * 60, walk=7), {}),
+    ('준비 (12분 뒤 나가, 내 열차 20분 뒤)', dict(mood='prep', leave=720, slack=6, train='1450', nowS=14 * 3600 + 30 * 60, walk=7, frame_b=True), {}),
+    ('나가 (내 열차 4분 뒤 도착)', dict(mood='go', leave=-20, slack=2, train='1446', nowS=14 * 3600 + 42 * 60, walk=7, variant=1, mine_eta=240), {}),
+    ('늦음 (화면 깜빡: 반전된 순간, 내 열차 곧 도착)', dict(mood='late', leave=-600, slack=-8, train='1458', nowS=14 * 3600 + 52 * 60, walk=7, mine_eta=20), {'inverse': True}),
+    ('왕창 늦음 (어둡게 + 집에서 Zz)', dict(mood='doomed', leave=-3000, slack=-47, train='1530', nowS=15 * 3600 + 32 * 60, walk=7), {'dim': True}),
+    ('버튼 누르면 쟈철이 깜짝', dict(mood='free', leave=5400, slack=40, train='1650', nowS=14 * 3600 + 32 * 60, walk=7, face='FACE_4', variant=1), {}),
     ('연결 전', dict(mood='wait', leave=0, slack=0, train='----', nowS=0, walk=0), {}),
 ]
 
