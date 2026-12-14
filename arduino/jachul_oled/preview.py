@@ -114,7 +114,7 @@ STATES = [
     ('여유 (1시간 넘게 남음)', dict(mood='free', leave=5400, slack=40, train='1650', nowS=14 * 3600 + 32 * 60, walk=7), {}),
     ('준비 (12분 뒤 나가, 내 열차 20분 뒤)', dict(mood='prep', leave=720, slack=6, train='1450', nowS=14 * 3600 + 30 * 60, walk=7, frame_b=True), {}),
     ('나가 (내 열차 4분 뒤 도착)', dict(mood='go', leave=-20, slack=2, train='1446', nowS=14 * 3600 + 42 * 60, walk=7, variant=1, mine_eta=240), {}),
-    ('늦음 (화면 깜빡: 반전된 순간, 내 열차 곧 도착)', dict(mood='late', leave=-600, slack=-8, train='1458', nowS=14 * 3600 + 52 * 60, walk=7, mine_eta=20), {'inverse': True}),
+    ('늦음 ("N분 지각" 글씨가 깜빡)', dict(mood='late', leave=-600, slack=-8, train='1458', nowS=14 * 3600 + 52 * 60, walk=7, mine_eta=20), {}),
     ('왕창 늦음 (어둡게 + 집에서 Zz)', dict(mood='doomed', leave=-3000, slack=-47, train='1530', nowS=15 * 3600 + 32 * 60, walk=7), {'dim': True}),
     ('버튼 누르면 쟈철이 깜짝', dict(mood='free', leave=5400, slack=40, train='1650', nowS=14 * 3600 + 32 * 60, walk=7, face='FACE_4', variant=1), {}),
     ('연결 전', dict(mood='wait', leave=0, slack=0, train='----', nowS=0, walk=0), {}),

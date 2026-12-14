@@ -11,7 +11,7 @@
 //  │ ⌂  (나) 14:30 →              ▣  │  ← 집에서 내 열차로 달려가는 나 + 옆에 지금 시각
 //  │ ─────────────────────────────── │
 //  └──────────────────────────────────┘
-//  늦으면 화면 전체가 깜빡(빨강 대신), 왕창 늦으면 어둡게 + 캐릭터가 집에서 잠 (Zz)
+//  늦으면 "N분 지각" 글씨가 깜빡, 왕창 늦으면 어둡게 + 캐릭터가 집에서 잠 (Zz)
 //
 // 배선 (우노 하드웨어 SPI):
 //   OLED GND → GND     OLED VCC → 5V
@@ -56,14 +56,14 @@ void oledInit() {
   SPI.begin();
   SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));   // 브레드보드 점퍼선이라 느리게 (빠르면 신호가 깨져서 화면이 꺼질 수 있음)
   digitalWrite(PIN_RST, LOW); delay(10); digitalWrite(PIN_RST, HIGH); delay(10);
-  cmd(0xAE);
-  oledWake();
-}
-// 화면 설정을 다시 보내고 켬. 선이 살짝 흔들려 OLED가 혼자 리셋·꺼져도 3초 안에 다시 켜지게 계속 부름
-void oledWake() {
-  const uint8_t init[] = {0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0xAD, 0x8B, 0xA1, 0xC8,
-                          0xDA, 0x12, 0xD9, 0x22, 0xDB, 0x40, 0x32, 0xA4, 0xAF};
+  const uint8_t init[] = {0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0xAD, 0x8B, 0xA1, 0xC8,
+                          0xDA, 0x12, 0x81, 0xCF, 0xD9, 0x22, 0xDB, 0x40, 0x32, 0xA4, 0xA6, 0xAF};
   for (uint8_t c : init) cmd(c);
+}
+// 선이 살짝 흔들려 OLED가 혼자 꺼져도 다시 켜지게: 깜빡임 없는 명령만 (방향·화면 켜기)
+void oledWake() {
+  const uint8_t w[] = {0xA1, 0xC8, 0xA4, 0xA6, 0xAF};
+  for (uint8_t c : w) cmd(c);
 }
 
 // ---- 그리기 (한 페이지 = 8줄씩 그려서 보냄: 우노 메모리 아끼려고) ----
@@ -179,7 +179,9 @@ void drawScene() {
 
   // 2) 말풍선 둘째 줄: 몇 분 뒤 나가 / 지금 나가! / 몇 분 지각 (가운데 정렬)
   int y2 = 14;
-  if (late || doomed) {
+  if (late && (ms / 500) % 2) {
+    // 늦으면 "N분 지각"만 깜빡 (꺼진 순간)
+  } else if (late || doomed) {
     long n = slackMin < 0 ? -slackMin : slackMin;
     int x = 1 + (90 - (digitsW(n) + 1 + bmpW(L_LATE))) / 2;
     x = num(x, y2, n); bmp(x + 1, y2, L_LATE);
@@ -240,9 +242,8 @@ void render() {
   bool doomed = is("doomed") && !stale();
   static int8_t lastInv = -1, lastDim = -1;
   static unsigned long wokeAt = 0;
-  if (millis() - wokeAt > 3000) { oledWake(); lastInv = lastDim = -1; wokeAt = millis(); }   // 3초마다 다시 깨움
-  int8_t inv = late ? (millis() / 500) % 2 : 0;   // 늦으면 깜빡깜빡
-  if (inv != lastInv) { cmd(inv ? 0xA7 : 0xA6); lastInv = inv; }
+  if (millis() - wokeAt > 3000) { oledWake(); lastDim = -1; wokeAt = millis(); }   // 3초마다 다시 깨움 (깜빡임 없음)
+  (void)late; (void)lastInv;   // 화면 전체 반전은 너무 눈 아파서 안 씀 (늦으면 "N분 지각" 글씨만 깜빡)
   int8_t dim = doomed;                              // 왕창 늦으면 어둡게
   if (dim != lastDim) { cmd(0x81); cmd(dim ? 0x40 : 0xCF); lastDim = dim; }
   for (curPage = 0; curPage < 8; curPage++) {
