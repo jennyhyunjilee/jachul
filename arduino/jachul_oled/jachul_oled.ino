@@ -298,11 +298,11 @@ void leds() {   // 흰색 LED 하나로 상태 표시 (밝기 0~255)
   unsigned long ms = millis();
   uint8_t v = 0;
   if (stale()) {   // 웹 연결 전에도 배선 확인되게: 아주 은은하게 천천히 숨쉬기
-    int p = ms % 4000; p = p < 2000 ? p : 4000 - p; v = 2 + p / 60;
+    int p = ms % 2000; p = p < 1000 ? p : 2000 - p; v = p / 5;   // 0 ↔ 200, 2초에 한 번 (눈에 확 보이게)
   } else {
     long mineEta = mineIdx >= 0 ? etaBase[mineIdx] - secsSince() : 9999;
     if (mineEta >= -10 && mineEta <= 60) v = (ms % 1000 < 90 || (ms % 1000 > 200 && ms % 1000 < 290)) ? 255 : 0;   // 내 열차 곧: 톡톡
-    else if (is("free") || is("soon")) { int p = ms % 3000; p = p < 1500 ? p : 3000 - p; v = 8 + p / 25; }   // 숨쉬기
+    else if (is("free") || is("soon")) { int p = ms % 3000; p = p < 1500 ? p : 3000 - p; v = p / 6; }   // 숨쉬기 0 ↔ 250
     else if (is("prep")) v = 200;                              // 켜짐
     else if (is("go")) v = (ms / 500) % 2 ? 255 : 0;           // 천천히 깜빡
     else if (is("late")) v = (ms / 120) % 2 ? 255 : 0;         // 빠르게 깜빡
