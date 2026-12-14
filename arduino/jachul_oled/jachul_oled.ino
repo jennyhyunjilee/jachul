@@ -139,6 +139,15 @@ const uint8_t* face(unsigned long ms, bool ready) {
   return FACES[0];
 }
 
+// 마리오처럼 제자리 통통 점프: period마다 한 번, 최고 h픽셀 (포물선), 착지하면 1픽셀 움찔
+int hop(unsigned long ms, unsigned int period, int h) {
+  unsigned int air = period * 3 / 10, ph = ms % period;
+  if (ph < air) return -(int)((long)ph * (air - ph) * 4 * h / ((long)air * air));
+  if (ph < air + 80) return 1;
+  return 0;
+}
+bool inAir(unsigned long ms, unsigned int period) { return ms % period < period * 3 / 10; }
+
 const int DEST_X = 115, LANE_Y = 62, FACE_X = 96;   // 길 끝 내 열차, 길 높이, 쟈철 얼굴 위치
 
 void drawScene() {
@@ -155,15 +164,11 @@ void drawScene() {
   const uint8_t* ph = phrase(variant);
   bmp(1 + (90 - bmpW(ph)) / 2, 2, ph);
 
-  if (!ready) {   // 연결 전·목표 없음: 길 위에 나만 서 있음
+  if (!ready) {   // 연결 전·목표 없음: 길 위에서 제자리 통통 점프
     hline(0, 127, LANE_Y);
-    // 제자리에서 통통 점프 (1.4초마다 한 번, 최고 8픽셀), 착지하면 잠깐 움찔
-    unsigned long ph = ms % 1400;
-    int dy = 0;
-    if (ph < 440) dy = -(int)((long)ph * (440 - ph) * 32 / (440L * 440));   // 포물선: 가운데서 -8
-    else if (ph < 520) dy = 1;                                            // 착지 쿵
-    bmp(40, LANE_Y - 18 + dy, ph < 440 ? KID_A : KID_B);
-    if (ph < 440) hline(44, 52, LANE_Y + 1);                              // 뜬 동안 발밑 그림자
+    int dy = hop(ms, 1400, 8);
+    bmp(40, LANE_Y - 18 + dy, inAir(ms, 1400) ? KID_A : KID_B);
+    if (inAir(ms, 1400)) hline(44, 52, LANE_Y + 1);   // 뜬 동안 발밑 그림자
     return;
   }
 
@@ -197,6 +202,8 @@ void drawScene() {
     mineEta = ((train[0] - '0') * 10L + train[1] - '0') * 3600 + ((train[2] - '0') * 10L + train[3] - '0') * 60 - nowS;
     if (mineEta < -43200) mineEta += 86400;
   } else mineEta = -9999;
+  if (mineEta < -20)   // 그 열차를 이미 놓쳤으면 다음에 오는 열차로
+    for (uint8_t i = 0; i < nTrains; i++) if (etaBase[i] - el >= 0) { mineEta = etaBase[i] - el; break; }
   bool arriving = mineEta >= -20 && mineEta <= 60;
   if (!arriving || (ms / 300) % 2) bmp(DEST_X, LANE_Y - 8, TRAIN);   // 내 열차 (1분 안이면 깜빡)
   if (mineEta >= -20) {   // 말풍선 밑: "14:50 도착 열차" (내 열차 1분 안이면 깜빡)
@@ -210,7 +217,14 @@ void drawScene() {
   else { long l = leave > 3600 ? 3600 : leave; cx = 10 + (long)(CX_MAX - 10) * (3600 - l) / 3600; }   // 1시간 전부터 열차 쪽으로
   bool running = !doomed && !is("free");
   bool frameB = running && (ms / (late || is("go") ? 180 : 350)) % 2;
-  bmp(cx, LANE_Y - 18, frameB ? KID_B : KID_A);
+  // 통통: 여유일 땐 느긋하게 점프, 달릴 땐 발 바꿀 때마다 콩콩, 왕창 늦으면 자면서 둥실
+  int dy;
+  if (doomed) dy = (ms / 900) % 2 ? -1 : 0;
+  else if (late || is("go")) dy = frameB ? -3 : 0;
+  else if (running) dy = frameB ? -2 : 0;
+  else dy = hop(ms, 1600, 3);   // 위 "도착 열차" 글씨에 안 닿게 3픽셀만
+  bmp(cx, LANE_Y - 18 + dy, frameB ? KID_B : KID_A);
+  if (dy < -1) hline(cx + 4, cx + 12, LANE_Y + 1);   // 뜬 동안 발밑 그림자
   int tx = cx + 20;
   hhmm(tx, LANE_Y - 10, nowS / 3600, (nowS / 60) % 60);   // 내 옆에 지금 시각
   if (doomed && (ms / 700) % 2) bmp(cx + 20, LANE_Y - 21, L_ZZ);   // 쿨쿨

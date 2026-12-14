@@ -2639,7 +2639,8 @@ function sendOled(){
   if(!serial) return;
   const t = now(), T = new Date(t), nowS = T.getHours()*3600 + T.getMinutes()*60 + T.getSeconds();
   if(!ready()) return serialSend(`OLED:none,0,0,----,${nowS},0`);
-  const p = plan(), md = moodOf(p), first = p.sim.legs[0], B = new Date(first.board);
+  // 탈 열차: 이미 나갈 시간이 지났으면 지금 나가서 탈 수 있는 열차 (놓친 열차 말고)
+  const p = plan(), md = moodOf(p), first = currentTrip(p).sim.legs[0], B = new Date(first.board);
   const tr = String(B.getHours()).padStart(2, "0") + String(B.getMinutes()).padStart(2, "0");
   const trains = liveTrains(first).filter(x => x.at > t - 20000).map(x => x.at);
   for(let tt = trains.length ? trains[trains.length-1] + 1000 : t; trains.length < 4; ){ const at = nextTrain(first, tt, true); trains.push(at); tt = at + 1000; }
