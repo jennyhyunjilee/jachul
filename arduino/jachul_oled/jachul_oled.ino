@@ -54,10 +54,15 @@ void oledInit() {
   pinMode(PIN_CS, OUTPUT); pinMode(PIN_DC, OUTPUT); pinMode(PIN_RST, OUTPUT);
   digitalWrite(PIN_CS, HIGH);
   SPI.begin();
-  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0));
+  SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));   // 브레드보드 점퍼선이라 느리게 (빠르면 신호가 깨져서 화면이 꺼질 수 있음)
   digitalWrite(PIN_RST, LOW); delay(10); digitalWrite(PIN_RST, HIGH); delay(10);
-  const uint8_t init[] = {0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0xAD, 0x8B, 0xA1, 0xC8,
-                          0xDA, 0x12, 0x81, 0xCF, 0xD9, 0x22, 0xDB, 0x40, 0x32, 0xA4, 0xA6, 0xAF};
+  cmd(0xAE);
+  oledWake();
+}
+// 화면 설정을 다시 보내고 켬. 선이 살짝 흔들려 OLED가 혼자 리셋·꺼져도 3초 안에 다시 켜지게 계속 부름
+void oledWake() {
+  const uint8_t init[] = {0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0xAD, 0x8B, 0xA1, 0xC8,
+                          0xDA, 0x12, 0xD9, 0x22, 0xDB, 0x40, 0x32, 0xA4, 0xAF};
   for (uint8_t c : init) cmd(c);
 }
 
@@ -234,6 +239,8 @@ void render() {
   bool late = is("late") && !stale();
   bool doomed = is("doomed") && !stale();
   static int8_t lastInv = -1, lastDim = -1;
+  static unsigned long wokeAt = 0;
+  if (millis() - wokeAt > 3000) { oledWake(); lastInv = lastDim = -1; wokeAt = millis(); }   // 3초마다 다시 깨움
   int8_t inv = late ? (millis() / 500) % 2 : 0;   // 늦으면 깜빡깜빡
   if (inv != lastInv) { cmd(inv ? 0xA7 : 0xA6); lastInv = inv; }
   int8_t dim = doomed;                              // 왕창 늦으면 어둡게
