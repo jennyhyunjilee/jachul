@@ -1,0 +1,262 @@
+// 쟈철 잔소리 알리미 (아두이노 우노 + 1.3인치 SPI OLED SH1106 128x64)
+//
+// 쟈철 웹(크롬·엣지)에서 ⚙ 설정 > '아두이노 연결'을 누르고 이 보드 포트를 고르면,
+// 웹이 1초마다 지금 상황을 보내주고 OLED가 잔소리를 그린다. 라이브러리 설치 필요 없음 (SPI만 씀).
+//
+//  ┌──────────────────────────────┐
+//  │ 준비해. 지금.                 │  ← 잔소리 말풍선 (상태별, 번갈아 바뀜)
+//  │ 12분 뒤 나가           16:42 │  ← 몇 분 뒤 나가야 하는지 / 지각이면 몇 분 지각 · 지금 시각
+//  │ ⌂      (쟈철 캐릭터)→      ⚑ │  ← 나갈 시간이 다가올수록 캐릭터가 역(깃발) 쪽으로 달려감
+//  │ ·····························│
+//  │ 16:50 열차         도보 7분  │  ← 탈 열차 · 집→역 걷는 시간
+//  └──────────────────────────────┘
+//  늦으면 화면 전체가 깜빡(빨강 대신), 왕창 늦으면 어둡게 + 캐릭터가 집에서 잠 (Zz)
+//
+// 배선 (우노 하드웨어 SPI):
+//   OLED GND → GND     OLED VCC → 5V
+//   OLED CLK → D13     OLED MOSI → D11
+//   OLED RES → D8      OLED DC  → D9      OLED CS → D10
+//   (선택) 버튼 D2 ↔ GND : 누르면 웹에 알람 창 띄움
+//   (선택) 부저 D4, LED 초록 D5 / 노랑 D6 / 빨강 D7 (저항 220Ω)
+//
+// 웹 → 아두이노 (한 줄씩, 9600):
+//   OLED:<상태>,<나갈 때까지 초>,<여유 분(지각이면 -)>,<열차 HHMM>,<지금 하루 중 초>,<도보 분>
+//     상태: free soon prep go late doomed none
+//   MOOD:<상태>   ALARM:<상태>   (예전 방식도 그대로 받음)
+// 아두이노 → 웹: ALARM (버튼)
+
+#include <SPI.h>
+#include "glyphs.h"
+
+const uint8_t PIN_CS = 10, PIN_DC = 9, PIN_RST = 8;
+const uint8_t BTN = 2, BUZZ = 4, LED_G = 5, LED_Y = 6, LED_R = 7;
+
+// ---- 받은 상황 ----
+char mood[8] = "none";
+long leaveBase = 0, nowBase = 0;   // 받은 순간의 값 (초)
+int slackMin = 0, walkMin = 0;
+char train[5] = "----";
+unsigned long gotAt = 0;           // 마지막으로 받은 millis
+bool everGot = false;
+
+// ---- SH1106 (SPI) ----
+uint8_t buf[128];
+uint8_t curPage;
+
+void cmd(uint8_t c) { digitalWrite(PIN_DC, LOW); digitalWrite(PIN_CS, LOW); SPI.transfer(c); digitalWrite(PIN_CS, HIGH); }
+
+void oledInit() {
+  pinMode(PIN_CS, OUTPUT); pinMode(PIN_DC, OUTPUT); pinMode(PIN_RST, OUTPUT);
+  digitalWrite(PIN_CS, HIGH);
+  SPI.begin();
+  SPI.beginTransaction(SPISettings(8000000, MSBFIRST, SPI_MODE0));
+  digitalWrite(PIN_RST, LOW); delay(10); digitalWrite(PIN_RST, HIGH); delay(10);
+  const uint8_t init[] = {0xAE, 0xD5, 0x80, 0xA8, 0x3F, 0xD3, 0x00, 0x40, 0xAD, 0x8B, 0xA1, 0xC8,
+                          0xDA, 0x12, 0x81, 0xCF, 0xD9, 0x22, 0xDB, 0x40, 0x32, 0xA4, 0xA6, 0xAF};
+  for (uint8_t c : init) cmd(c);
+}
+
+// ---- 그리기 (한 페이지 = 8줄씩 그려서 보냄: 우노 메모리 아끼려고) ----
+void px(int x, int y) {
+  if (x < 0 || x > 127 || y < 0 || y > 63 || (y >> 3) != curPage) return;
+  buf[x] |= 1 << (y & 7);
+}
+void hline(int x0, int x1, int y) { for (int x = x0; x <= x1; x++) px(x, y); }
+void vline(int x, int y0, int y1) { for (int y = y0; y <= y1; y++) px(x, y); }
+void fillRect(int x, int y, int w, int h) { for (int j = y; j < y + h; j++) hline(x, x + w - 1, j); }
+
+// PROGMEM 비트맵 {w, h, 비트...}. 반환: 폭
+int bmp(int x, int y, const uint8_t* b) {
+  int w = pgm_read_byte(b), h = pgm_read_byte(b + 1), bpr = (w + 7) / 8;
+  int pageTop = curPage * 8;
+  if (y + h <= pageTop || y >= pageTop + 8) return w;   // 이 페이지에 안 걸치면 건너뜀
+  for (int j = 0; j < h; j++) {
+    int yy = y + j;
+    if ((yy >> 3) != curPage) continue;
+    for (int i = 0; i < w; i++)
+      if (pgm_read_byte(b + 2 + j * bpr + i / 8) & (0x80 >> (i & 7))) px(x + i, yy);
+  }
+  return w;
+}
+int bmpW(const uint8_t* b) { return pgm_read_byte(b); }
+
+// 숫자 (0-9, ':' 은 10)
+int num(int x, int y, long n) {
+  char s[8]; ltoa(n, s, 10);
+  for (char* p = s; *p; p++) x += bmp(x, y, DIGITS[*p - '0']);
+  return x;
+}
+int hhmm(int x, int y, int h, int m) {
+  x = bmp(x, y, DIGITS[h / 10]) + x; x += bmp(x, y, DIGITS[h % 10]);
+  x += bmp(x, y, DIGITS[10]);
+  x += bmp(x, y, DIGITS[m / 10]); x += bmp(x, y, DIGITS[m % 10]);
+  return x;
+}
+
+void bubble() {   // 맨 위 말풍선 테두리 (모서리 깎은 픽셀 상자 + 꼬리)
+  hline(2, 125, 0); hline(2, 125, 14); vline(0, 2, 12); vline(127, 2, 12);
+  px(1, 1); px(126, 1); px(1, 13); px(126, 13);
+  px(10, 15); px(11, 15); px(10, 16);
+}
+void house(int x, int y) {   // 집 (8x9)
+  for (int i = 0; i < 4; i++) hline(x + 3 - i, x + 4 + i, y + i);
+  vline(x + 1, y + 4, y + 8); vline(x + 6, y + 4, y + 8); hline(x + 1, x + 6, y + 8);
+  vline(x + 3, y + 6, y + 8); vline(x + 4, y + 6, y + 8);
+}
+void station(int x, int y) {   // 역 깃발
+  vline(x, y, y + 14); fillRect(x + 1, y, 7, 5);
+}
+
+// ---- 지금 상태 계산 ----
+long secsSince() { return (millis() - gotAt) / 1000; }
+bool stale() { return !everGot || millis() - gotAt > 15000UL; }
+bool is(const char* m) { return strcmp(mood, m) == 0; }
+
+const uint8_t* phrase(uint8_t v) {
+  if (stale()) return M_WAIT;
+  if (is("free")) return v ? M_FREE1 : M_FREE0;
+  if (is("soon")) return v ? M_SOON1 : M_SOON0;
+  if (is("prep")) return v ? M_PREP1 : M_PREP0;
+  if (is("go"))   return v ? M_GO1 : M_GO0;
+  if (is("late")) return v ? M_LATE1 : M_LATE0;
+  if (is("doomed")) return v ? M_DOOM1 : M_DOOM0;
+  return M_NONE;
+}
+
+void drawScene() {
+  unsigned long ms = millis();
+  long el = secsSince();
+  long leave = leaveBase - el;
+  long nowS = (nowBase + el) % 86400L;
+  uint8_t variant = (nowS / 8) % 2;
+  bool late = is("late"), doomed = is("doomed"), ready = !stale() && !is("none");
+
+  // 1) 말풍선
+  bubble();
+  const uint8_t* ph = phrase(variant);
+  bmp((128 - bmpW(ph)) / 2, 2, ph);   // 말풍선 가운데
+  if (!ready) {   // 연결 전·목표 없음: 캐릭터만 가운데서 숨쉬기
+    bmp(55, 30 + ((ms / 600) % 2), KID_A);
+    hline(0, 127, 50);
+    return;
+  }
+
+  // 2) 몇 분 뒤 나가 / 몇 분 지각 + 지금 시각
+  int y2 = 18;
+  if (late || doomed) {
+    int x = num(0, y2, slackMin < 0 ? -slackMin : slackMin);
+    bmp(x + 1, y2, L_LATE);
+  } else if (leave <= 0) {
+    bmp(0, y2, L_GONOW);
+  } else {
+    long m = (leave + 59) / 60;
+    if (m >= 60) {   // "1:30 뒤 나가"
+      int x = num(0, y2, m / 60); x += bmp(x, y2, DIGITS[10]);
+      x += bmp(x, y2, DIGITS[m % 60 / 10]); x += bmp(x, y2, DIGITS[m % 10]);
+      bmp(x + 2, y2, L_HLEAVE);
+    }
+    else { int x = num(0, y2, m); bmp(x + 1, y2, L_LEAVE); }
+  }
+  hhmm(128 - 5 * DIGIT_W, y2, nowS / 3600, (nowS / 60) % 60);
+
+  // 3) 집 ─ 캐릭터 ─ 역
+  house(0, 41);
+  station(119, 35);
+  for (int x = 0; x < 128; x += 3) px(x, 50);   // 점선 길
+  hline(0, 9, 50); hline(116, 127, 50);
+  int cx;
+  if (doomed) cx = 10;                                         // 집에서 안 나감
+  else if (late || leave <= 0) cx = 98;                        // 이미 역 앞
+  else { long l = leave > 3600 ? 3600 : leave; cx = 10 + (long)(88L * (3600 - l) / 3600); }   // 1시간 전부터 역 쪽으로
+  bool running = !doomed && !is("free");
+  bool frameB = running && (ms / (late || is("go") ? 180 : 350)) % 2;
+  bmp(cx, 32, frameB ? KID_B : KID_A);
+  if (doomed && (ms / 700) % 2) bmp(cx + 20, 33, L_ZZ);       // 쿨쿨
+
+  // 4) 탈 열차 · 도보
+  if (train[0] != '-') {
+    int x = hhmm(0, 52, (train[0] - '0') * 10 + train[1] - '0', (train[2] - '0') * 10 + train[3] - '0');
+    bmp(x + 3, 52, L_TRAIN);
+  }
+  if (walkMin > 0) {
+    int w = bmpW(L_WALK) + 1 + (walkMin >= 10 ? 2 : 1) * DIGIT_W + bmpW(L_MIN);
+    int x = 128 - w;
+    x += bmp(x, 52, L_WALK) + 1; x = num(x, 52, walkMin); bmp(x, 52, L_MIN);
+  }
+}
+
+void render() {
+  bool late = is("late") && !stale();
+  bool doomed = is("doomed") && !stale();
+  static int8_t lastInv = -1, lastDim = -1;
+  int8_t inv = late ? (millis() / 500) % 2 : 0;   // 늦으면 깜빡깜빡
+  if (inv != lastInv) { cmd(inv ? 0xA7 : 0xA6); lastInv = inv; }
+  int8_t dim = doomed;                              // 왕창 늦으면 어둡게
+  if (dim != lastDim) { cmd(0x81); cmd(dim ? 0x08 : 0xCF); lastDim = dim; }
+  for (curPage = 0; curPage < 8; curPage++) {
+    memset(buf, 0, sizeof buf);
+    drawScene();
+    cmd(0xB0 | curPage); cmd(0x02); cmd(0x10);      // SH1106은 132칸이라 2칸 밀어서 씀
+    digitalWrite(PIN_DC, HIGH); digitalWrite(PIN_CS, LOW);
+    for (uint8_t i = 0; i < 128; i++) SPI.transfer(buf[i]);
+    digitalWrite(PIN_CS, HIGH);
+  }
+}
+
+// ---- 웹에서 온 줄 읽기 ----
+char line[72]; uint8_t len = 0;
+
+void beep(int times) { for (int i = 0; i < times; i++) { tone(BUZZ, 880, 90); delay(130); } }
+
+void handleLine() {
+  line[len] = 0;
+  if (strncmp(line, "OLED:", 5) == 0) {
+    char* f[6]; int n = 0; char* p = line + 5;
+    f[n++] = p;
+    while (*p && n < 6) { if (*p == ',') { *p = 0; f[n++] = p + 1; } p++; }
+    if (n == 6) {
+      bool newDoom = strcmp(f[0], "doomed") == 0 && strcmp(mood, "doomed") != 0;
+      strncpy(mood, f[0], 7); mood[7] = 0;
+      leaveBase = atol(f[1]); slackMin = atoi(f[2]);
+      strncpy(train, f[3], 4); train[4] = 0;
+      nowBase = atol(f[4]); walkMin = atoi(f[5]);
+      gotAt = millis(); everGot = true;
+      if (newDoom) beep(3);
+    }
+  } else if (strncmp(line, "MOOD:", 5) == 0) {
+    strncpy(mood, line + 5, 7); mood[7] = 0;
+  } else if (strncmp(line, "ALARM:", 6) == 0) {
+    beep(is("late") || is("doomed") ? 3 : 1);
+  }
+  len = 0;
+}
+
+void leds() {
+  bool blink = (millis() / 400) % 2, ok = !stale();
+  digitalWrite(LED_G, ok && (is("free") || is("soon")));
+  digitalWrite(LED_Y, ok && (is("prep") || (is("go") && blink)));
+  digitalWrite(LED_R, ok && (is("late") || (is("doomed") && blink)));
+}
+
+bool lastBtn = HIGH; unsigned long lastPress = 0, lastDraw = 0;
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(BTN, INPUT_PULLUP); pinMode(BUZZ, OUTPUT);
+  pinMode(LED_G, OUTPUT); pinMode(LED_Y, OUTPUT); pinMode(LED_R, OUTPUT);
+  oledInit();
+}
+
+void loop() {
+  bool b = digitalRead(BTN);
+  if (b == LOW && lastBtn == HIGH && millis() - lastPress > 250) { Serial.println("ALARM"); lastPress = millis(); }
+  lastBtn = b;
+
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n') handleLine();
+    else if (c != '\r' && len < sizeof line - 1) line[len++] = c;
+  }
+  leds();
+  if (millis() - lastDraw > 90) { render(); lastDraw = millis(); }
+}

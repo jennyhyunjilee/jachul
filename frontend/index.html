@@ -717,7 +717,7 @@ dialog[open]{animation:rise .25s steps(3,end)}
       <button type="button" id="arduinoBtn">아두이노 연결</button>
       <span class="pill" id="arduinoPill">안 연결됨</span>
     </div>
-    <p class="hint" style="margin-top:6px">아두이노 버튼 누르면 알람이 떠. 상태(MOOD)는 아두이노로 보내줘. 크롬·엣지에서만 돼.</p>
+    <p class="hint" style="margin-top:6px">아두이노 버튼 누르면 알람이 떠. 상태는 아두이노로 보내줘. OLED 달면(arduino/jachul_oled) 몇 분 뒤 나가야 하는지·탈 열차까지 잔소리 화면이 떠. 크롬·엣지에서만 돼.</p>
     <p class="setnote guestonly">💡 로그인 없이도 알림·효과음·집 GPS·아두이노는 여기서 바로 설정돼 (이 기기에 기억해). 로그인하면 걷는 시간·여유·보챌 간격·캐릭터까지 내 계정에 기억해.</p>
     <p class="setnote acctonly">💡 여기 설정은 내 계정에 기억해. 다른 폰·컴퓨터에서 로그인해도 그대로야. (알림·효과음은 기기마다 따로)</p>
     <details>
@@ -2325,6 +2325,7 @@ function everySecond(){
   setTimeout(everySecond, 1020 - (now() % 1000));
   if(!NET) return;
   $("liveClock").textContent = "지금 " + new Date(now()).toLocaleTimeString("ko-KR", {hour12:false});
+  sendOled();
   if(!ready()) return;
   const p = plan();
   if(!dragging) drawDial(p);
@@ -2631,6 +2632,16 @@ async function connectArduino(){
   serial = null; $("arduinoPill").textContent = "안 연결됨"; $("arduinoPill").classList.remove("on");
 }
 $("arduinoBtn").addEventListener("click", connectArduino);
+// OLED 잔소리 알리미(arduino/jachul_oled)에 1초마다 지금 상황을 보냄:
+// OLED:<상태>,<나갈 때까지 초>,<여유 분(지각이면 -)>,<탈 열차 HHMM>,<지금 하루 중 초>,<집→역 도보 분>
+function sendOled(){
+  if(!serial) return;
+  const t = now(), T = new Date(t), nowS = T.getHours()*3600 + T.getMinutes()*60 + T.getSeconds();
+  if(!ready()) return serialSend(`OLED:none,0,0,----,${nowS},0`);
+  const p = plan(), md = moodOf(p), first = p.sim.legs[0], B = new Date(first.board);
+  const tr = String(B.getHours()).padStart(2, "0") + String(B.getMinutes()).padStart(2, "0");
+  serialSend(`OLED:${md.k},${Math.round((p.leave - t)/1000)},${Math.round(md.sl)},${tr},${nowS},${Math.round(s.walkTo) || 0}`);
+}
 // 다른 장치·콘솔에서 부를 수 있게
 window.jachul = {alarm: () => openAlarm(), mood: () => ready() ? serialMood(moodOf(plan()).k) : null};
 
