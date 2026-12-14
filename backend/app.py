@@ -120,11 +120,12 @@ class Handler(SimpleHTTPRequestHandler):
             data = json.loads(self.rfile.read(length) or b'{}')
             question = str(data.get('question', '')).strip()[:200]
             context = data.get('context') if isinstance(data.get('context'), dict) else {}
+            history = data.get('history') if isinstance(data.get('history'), list) else []
         except (ValueError, json.JSONDecodeError):
             return self.json_response(400, {'ok': False, 'error': '요청이 이상해'})
         if not question:
             return self.json_response(400, {'ok': False, 'error': '질문이 비었어'})
-        self.json_response(200, chat.reply(question, context))
+        self.json_response(200, chat.reply(question, context, [h for h in history if isinstance(h, dict)]))
 
 
 if __name__ == '__main__':

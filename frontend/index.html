@@ -1235,6 +1235,9 @@ function chatContext(){
               도착예정: hhmm(p.sim.arrive), 목표보다_여유_분: slackOf(p.sim, p.target), 지금_나가도_못맞춤: !!p.infeasible} : null,
     경로: route ? route.map(l => `${l.from}→${l.to} ${meta(l.l).name}`) : null,
     지금_판단: `${m.title} ${m.body}`, 실시간_열차정보: isLive(),
+    걷는시간_분: {집에서_역: s.walkTo, 내려서_목적지: s.walkFrom},
+    다가오는_열차: p ? (() => { const leg = currentTrip(p).sim.legs[0]; const out = []; let tt = now();
+      for(let i = 0; i < 3; i++){ const at = nextTrain(leg, tt, true); out.push(hhmm(at)); tt = at + 1000; } return `${leg.from}역: ${out.join(", ")}`; })() : null,
   };
 }
 const CHAT_RULES = `너는 '쟈철'이라는 지하철 지각 방지 앱의 에이전트야. 사용자가 늦지 않게 보채는 게 일이야.
@@ -1250,10 +1253,14 @@ async function askSample(q){
   const m = current();
   return {level:m.level, face:m.face, title:title.trim(), body:rest.join(" ").trim()};
 }
+// 앞에서 나눈 대화 (최근 8개): AI가 이어서 대답하게. 새로고침하면 비워짐
+const chatHistory = [];
 async function askClaude(q){
-  const r = await fetch(API("api/chat"), {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({question:q, context: chatContext()})});
+  const r = await fetch(API("api/chat"), {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({question:q, context: chatContext(), history: chatHistory.slice(-8)})});
   const j = await r.json();
   if(!j.ok) throw new Error(j.error || "실패");
+  chatHistory.push({role:"user", text:q}, {role:"assistant", text:`${j.title}\n${j.body}`});
   const m = current();
   return {level:m.level, face:m.face, title:j.title, body:j.body};
 }
