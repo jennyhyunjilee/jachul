@@ -190,6 +190,42 @@ def step_leds():
     return svg(body, 170)
 
 
+
+# ---- 내 우노 사진 위에 꽂을 자리 표시 (사진 750x1000, 왼쪽·오른쪽에 글씨 칸 여백) ----
+UNO_PIN_Y = {'5V': 557, 'GND': 585, '13': 455, '11': 509, '10': 536, '9': 562, '8': 590,
+             '7': 634, '6': 662, '5': 690, '4': 717, '3': 746, '2': 774}
+UNO_MARKS = [  # (핀, 글씨, 색, 쪽)
+    ('5V', '5V → 브레드보드 + 줄', 'red', 'L'), ('GND', 'GND → 브레드보드 − 줄', 'black', 'L'),
+    ('13', 'D13 ← OLED CLK', 'yellow', 'R'), ('11', 'D11 ← OLED MOSI', 'green', 'R'), ('10', 'D10 ← OLED CS', 'purple', 'R'),
+    ('9', 'D9 ← OLED DC', 'blue', 'R'), ('8', 'D8 ← OLED RES', 'white', 'R'),
+    ('7', 'D7 ← LED 빨강 (선택)', 'red', 'R'), ('6', 'D6 ← LED 노랑 (선택)', 'yellow', 'R'), ('5', 'D5 ← LED 초록 (선택)', 'green', 'R'),
+    ('4', 'D4 ← 부저 + (선택)', 'sky', 'R'), ('3', 'D3 ← LED 파랑 (선택)', 'blue', 'R'), ('2', 'D2 ← 버튼', 'orange', 'R'),
+]
+
+
+def uno_photo():
+    OX = 300   # 사진 왼쪽 여백 (왼쪽 글씨 칸)
+    out = [f'<image href="guide/uno_photo.jpg" x="{OX}" y="0" width="750" height="1000"/>']
+    for pinname, label, col, side in UNO_MARKS:
+        y = UNO_PIN_Y[pinname]
+        c = C[col] if col != 'white' else '#9a9a9a'
+        tc = '#111' if col in ('yellow', 'white', 'sky') else '#fff'
+        bg = C[col] if col != 'white' else '#eee'
+        if side == 'R':
+            px_ = OX + 652
+            out.append(f'<circle cx="{px_}" cy="{y}" r="9" fill="none" stroke="{c}" stroke-width="4"/>'
+                       f'<line x1="{px_ + 9}" y1="{y}" x2="{OX + 765}" y2="{y}" stroke="{c}" stroke-width="4"/>'
+                       f'<rect x="{OX + 765}" y="{y - 12}" width="245" height="24" rx="4" fill="{bg}"/>'
+                       f'<text x="{OX + 773}" y="{y + 6}" font-size="17" font-weight="800" fill="{tc}">{label}</text>')
+        else:
+            px_ = OX + 107
+            out.append(f'<circle cx="{px_}" cy="{y}" r="9" fill="none" stroke="{c}" stroke-width="4"/>'
+                       f'<line x1="{px_ - 9}" y1="{y}" x2="{OX - 10}" y2="{y}" stroke="{c}" stroke-width="4"/>'
+                       f'<rect x="{OX - 290}" y="{y - 12}" width="280" height="24" rx="4" fill="{bg}"/>'
+                       f'<text x="{OX - 282}" y="{y + 6}" font-size="17" font-weight="800" fill="{tc}">{label}</text>')
+    return f'<svg viewBox="0 0 1320 1000" role="img" style="background:#f6f3ec">{"".join(out)}</svg>'
+
+
 PIN_TABLE = [('GND', 'GND (− 줄)', 'black'), ('VCC', '5V (+ 줄)', 'red'), ('CLK', 'D13', 'yellow'), ('MOSI', 'D11', 'green'),
              ('RES', 'D8', 'white'), ('DC', 'D9', 'blue'), ('CS', 'D10', 'purple')]
 
@@ -233,6 +269,11 @@ table{{border-collapse:collapse;margin:8px 0}} td{{padding:5px 10px;border-botto
 <div class="part"><b>이번엔 안 씀</b>온도센서 — 쓰고 싶으면 "추우면 겉옷 챙겨" 잔소리로 붙일 수 있어 (센서 이름 알려줘)</div>
 </div>
 <p class="tip">선 꽂는 동안은 <b>USB를 뽑아 둬.</b> 다 꽂고 확인한 다음 꽂아.</p></section>
+
+<section><h2><span class="no">★</span>내 우노에서 꽂을 자리 한눈에</h2>
+<p>네 우노 사진이야. 동그라미 친 구멍에 점퍼선을 꽂으면 돼. 오른쪽 긴 줄이 <b>디지털 핀</b>(위에서부터 AREF, GND, 13, 12, ~11, ~10, ~9, 8 / 7, ~6, ~5, 4, ~3, 2, 1, 0), 왼쪽이 <b>전원 핀</b>(IOREF, RESET, 3.3V, <b>5V</b>, <b>GND</b>, GND, Vin)이야. <b>12번은 비워 둬.</b> (선택)이라고 적힌 건 안 꽂아도 돼.</p>
+{uno_photo()}
+</section>
 
 <section><h2><span class="no">1</span>전원 줄 만들기</h2>
 <p>우노의 <b>5V</b>를 브레드보드 맨 아래 <b>+ 줄(빨강 선)</b>에, <b>GND</b>를 <b>− 줄(파랑 선)</b>에 이어. 이제 OLED·버튼·부저·LED의 전원은 전부 이 두 줄에서 가져와.</p>
