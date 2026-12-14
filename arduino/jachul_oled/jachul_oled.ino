@@ -7,7 +7,7 @@
 //  │ 준비해. 지금.             │ 쟈철 │  ← 오른쪽 위 쟈철 열차 캐릭터가 말풍선으로 잔소리 (표정도 바뀜)
 //  ├──────────────────────────┘ 얼굴 │
 //  │ ██ 분 뒤 나가                   │  ← 몇 분 뒤 나가야 하는지 크게 (지각이면 "8분 지각")
-//  │                            4분  │  ← 내 열차가 오기까지 (실시간, 곧 오면 "도착!")
+//  │                     14:50 열차  │  ← 내 열차 도착 시각 (실시간 반영, 1분 안이면 깜빡)
 //  │ ⌂  (나) 14:30 →              ▣  │  ← 집에서 내 열차로 달려가는 나 + 옆에 지금 시각
 //  │ ─────────────────────────────── │
 //  └──────────────────────────────────┘
@@ -204,19 +204,10 @@ void drawScene() {
   } else mineEta = -9999;
   bool arriving = mineEta >= -20 && mineEta <= 60;
   if (!arriving || (ms / 300) % 2) bmp(DEST_X, LANE_Y - 8, TRAIN);   // 내 열차 (1분 안이면 깜빡)
-  if (mineEta >= -20) {   // "4분" / 1시간 넘으면 "1:05" / 곧 오면 "도착!" (깜빡)
-    long m = (mineEta + 59) / 60;
-    bool soon = mineEta <= 30;
-    int nw = m >= 60 ? (m / 60 >= 10 ? 5 : 4) * DIGIT_W : (m >= 10 ? 2 : 1) * DIGIT_W + bmpW(L_MIN);
-    int w = soon ? bmpW(L_ARRIVE) : nw;
-    int lx = DEST_X + 5 - w / 2; if (lx + w > 127) lx = 127 - w;
-    int ly = LANE_Y - 19;
-    if (soon) { if ((ms / 400) % 2) bmp(lx, ly, L_ARRIVE); }
-    else {
-      int xx = lx;
-      if (m >= 60) { xx = num(xx, ly, m / 60); xx += bmp(xx, ly, DIGITS[10]); xx += bmp(xx, ly, DIGITS[m % 60 / 10]); bmp(xx, ly, DIGITS[m % 10]); }
-      else { xx = num(xx, ly, m); bmp(xx, ly, L_MIN); }
-    }
+  if (mineEta >= -20) {   // 열차 위에 도착 시각 "14:50" (1분 안이면 깜빡)
+    long at = (nowS + mineEta + 86400L) % 86400L;
+    int w = 5 * DIGIT_W + 2 + bmpW(L_TRAIN), lx = 127 - w;   // "14:50 열차" (지금 시각이랑 헷갈리지 않게 '열차')
+    if (!arriving || (ms / 400) % 2) { int x = hhmm(lx, LANE_Y - 19, at / 3600, (at / 60) % 60); bmp(x + 2, LANE_Y - 19, L_TRAIN); }
   }
   const int CX_MAX = DEST_X - 18 - 5 * DIGIT_W - 8;   // 나 + 시각 태그가 열차 글씨랑 안 겹치게
   int cx;
@@ -226,7 +217,8 @@ void drawScene() {
   bool running = !doomed && !is("free");
   bool frameB = running && (ms / (late || is("go") ? 180 : 350)) % 2;
   bmp(cx, LANE_Y - 18, frameB ? KID_B : KID_A);
-  hhmm(cx + 20, LANE_Y - 10, nowS / 3600, (nowS / 60) % 60);   // 내 옆에 지금 시각
+  int tx = cx + 20 + 5 * DIGIT_W < 127 - 5 * DIGIT_W - 2 - bmpW(L_TRAIN) - 2 ? cx + 20 : cx - 5 * DIGIT_W - 2;   // 열차 시각이랑 안 겹치게: 가까워지면 왼쪽에
+  hhmm(tx, LANE_Y - 10, nowS / 3600, (nowS / 60) % 60);   // 내 옆에 지금 시각
   if (doomed && (ms / 700) % 2) bmp(cx + 20, LANE_Y - 21, L_ZZ);   // 쿨쿨
 }
 

@@ -98,21 +98,16 @@ def scene(mood, leave, slack, train, nowS, walk, mine_eta=None, frame_b=False, z
     if mine_eta is None: mine_eta = -9999
     s.bmp(DEST_X, LANE_Y - 8, G['TRAIN'])
     if mine_eta >= -20:
-        m = (mine_eta + 59) // 60; soon = mine_eta <= 30
-        nw = ((5 if m // 60 >= 10 else 4) * DIGIT_W) if m >= 60 else (2 if m >= 10 else 1) * DIGIT_W + G['L_MIN'][0]
-        w = G['L_ARRIVE'][0] if soon else nw
-        lx = min(DEST_X + 5 - w // 2, 127 - w); ly = LANE_Y - 19
-        if soon: s.bmp(lx, ly, G['L_ARRIVE'])
-        else:
-            xx = lx
-            if m >= 60: xx = s.num(xx, ly, m // 60); xx += s.bmp(xx, ly, DIGITS[10]); xx += s.bmp(xx, ly, DIGITS[m % 60 // 10]); s.bmp(xx, ly, DIGITS[m % 10])
-            else: xx = s.num(xx, ly, m); s.bmp(xx, ly, G['L_MIN'])
+        at = (nowS + mine_eta) % 86400
+        lx = 127 - (5 * DIGIT_W + 2 + G['L_TRAIN'][0])
+        x = s.hhmm(lx, LANE_Y - 19, at // 3600, at // 60 % 60); s.bmp(x + 2, LANE_Y - 19, G['L_TRAIN'])
     CX_MAX = DEST_X - 18 - 5 * DIGIT_W - 8
     if doomed: cx = 10
     elif late or leave <= 0: cx = CX_MAX
     else: cx = 10 + (CX_MAX - 10) * (3600 - min(leave, 3600)) // 3600
     s.bmp(cx, LANE_Y - 18, G['KID_B'] if frame_b and not doomed and mood != 'free' else G['KID_A'])
-    s.hhmm(cx + 20, LANE_Y - 10, nowS // 3600, nowS // 60 % 60)
+    tx = cx + 20 if cx + 20 + 5 * DIGIT_W < 127 - 5 * DIGIT_W - 2 - G['L_TRAIN'][0] - 2 else cx - 5 * DIGIT_W - 2
+    s.hhmm(tx, LANE_Y - 10, nowS // 3600, nowS // 60 % 60)
     if doomed and zz: s.bmp(cx + 20, LANE_Y - 21, G['L_ZZ'])
     return s
 
