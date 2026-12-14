@@ -62,6 +62,9 @@ button:active{transform:translate(2px,2px);box-shadow:0 0 0 var(--shadow)}
 .goal-row{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
 .field input[type=time]{font:inherit;font-family:"GalmuriMono11","Galmuri11",monospace;font-size:16px;font-weight:700;background:transparent;border:none;color:var(--goalInk);padding:0;width:100%;color-scheme:dark}
 .stepper{display:flex;align-items:center;gap:6px}
+.goal-row .total .v{display:block;margin-top:2px;color:var(--goalInk)}
+.goal-row .total .v b{display:block;font-family:"GalmuriMono11","Galmuri11",monospace;font-size:18px}
+.goal-row .total .v small{display:block;font-size:12px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stepper button{background:transparent;color:var(--goalInk);border:1.5px solid rgba(255,255,255,.3);width:30px;height:30px;padding:0;line-height:1;flex:none;box-shadow:none}
 .stepper .v{flex:1;text-align:center}
 .goal-sum{margin:12px 0 0;font-size:13px;color:var(--goalMuted)}
@@ -527,6 +530,12 @@ dialog[open]{animation:rise .25s steps(3,end)}
             <div class="field"><small>준비 시간 (분)</small>
               <div class="stepper"><button type="button" id="prepMinus" aria-label="준비 시간 5분 줄이기">−</button><input id="prepIn" type="number" inputmode="numeric" min="0" max="180" aria-label="준비 시간 (분)"><span class="pick" aria-hidden="true">▾<select id="prepPick" aria-label="준비 시간 고르기" tabindex="-1"></select></span><button type="button" id="prepPlus" aria-label="준비 시간 5분 늘리기">+</button></div>
             </div>
+          </div>
+          <div class="goal-row">
+            <div class="field"><small>집 → 역 걷는 시간 (분)</small>
+              <div class="stepper"><button type="button" id="walkMinus" aria-label="걷는 시간 1분 줄이기">−</button><input id="walkIn" type="number" inputmode="numeric" min="0" max="60" aria-label="집에서 역까지 걷는 시간 (분)"><span class="pick" aria-hidden="true">▾<select id="walkPick" aria-label="걷는 시간 고르기" tabindex="-1"></select></span><button type="button" id="walkPlus" aria-label="걷는 시간 1분 늘리기">+</button></div>
+            </div>
+            <div class="field total"><small>나가기 전까지 총</small><span class="v" id="prepTotal"></span></div>
           </div>
           <div class="nl">
             <button type="button" class="mic" id="micBtn" aria-label="말해서 입력" aria-pressed="false">🎤</button>
@@ -1372,6 +1381,8 @@ function renderGoal(){
   const ae = document.activeElement;
   if(ae !== $("arrH") && ae !== $("arrM") && !$("arrH").classList.contains("bad")){ const [h, m] = (s.arrive || ":").split(":"); $("arrH").value = h || ""; $("arrM").value = m || ""; }
   if(ae !== $("prepIn")) $("prepIn").value = s.prep;
+  if(ae !== $("walkIn")) $("walkIn").value = s.walkTo;
+  $("prepTotal").innerHTML = `<b>${s.prep + s.walkTo}분</b><small>준비 ${s.prep} + 걷기 ${s.walkTo}</small>`;
   const sb = $("setBtn");
   sb.disabled = !ready();
   sb.textContent = !s.from || !s.to ? "역부터 골라" : s.from === s.to ? "출발역이랑 도착역이 같아" : !route ? "길이 없어. 역 다시 골라" : !s.arrive ? "몇 시까지인지 넣어" : s.armed ? "다시 세팅 →" : "세팅 →";
@@ -1468,11 +1479,16 @@ $("arrM").addEventListener("keydown", e => { if(e.key === "Backspace" && !e.targ
   h = '<option value="" disabled>준비 시간</option>';
   for(let m = 0; m <= 120; m += 5) h += opt(m, `${m}분`);
   $("prepPick").innerHTML = h;
+  h = '<option value="" disabled>걷는 시간</option>';
+  for(let m = 0; m <= 30; m++) h += opt(m, `${m}분`);
+  $("walkPick").innerHTML = h;
   // 열 때 지금 값이 보이게
   const near = (sel, v) => { const o = [...sel.options].find(o => o.value === String(v)); sel.value = o ? o.value : ""; };
   $("arrHPick").addEventListener("pointerdown", () => near($("arrHPick"), pad2(Number($("arrH").value || 9))));
   $("arrMPick").addEventListener("pointerdown", () => near($("arrMPick"), pad2(Number($("arrM").value || 0))));
   $("prepPick").addEventListener("pointerdown", () => near($("prepPick"), Math.round(s.prep / 5) * 5));
+  $("walkPick").addEventListener("pointerdown", () => near($("walkPick"), s.walkTo));
+  $("walkPick").addEventListener("change", e => { setWalk(e.target.value); $("walkIn").value = s.walkTo; });
   $("arrHPick").addEventListener("change", e => {
     $("arrH").value = e.target.value;
     if(!$("arrM").value) $("arrM").value = inSvc(Number(e.target.value), 0) ? "00" : pad2(SVC.first % 60);   // 05시면 첫차 뒤로
@@ -1487,6 +1503,13 @@ $("prepIn").addEventListener("change", e => { if(!setPrep(e.target.value) || e.t
 $("prepIn").addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); e.target.blur(); } });
 $("prepMinus").addEventListener("click", ()=>{ setPrep(s.prep - 5); $("prepIn").value = s.prep; });
 $("prepPlus").addEventListener("click", ()=>{ setPrep(s.prep + 5); $("prepIn").value = s.prep; });
+// 집 → 출발역 걷는 시간 (설정의 '집 → 출발역 도보'와 같은 값)
+const setWalk = v => { v = Math.round(Number(v)); if(!Number.isFinite(v)) return false; v = Math.max(0, Math.min(60, v)); if(v !== s.walkTo){ s.walkTo = v; goalChanged(); } return true; };
+$("walkIn").addEventListener("input", e => { if(e.target.value !== "") setWalk(e.target.value); });
+$("walkIn").addEventListener("change", e => { setWalk(e.target.value); e.target.value = s.walkTo; });
+$("walkIn").addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); e.target.blur(); } });
+$("walkMinus").addEventListener("click", ()=>{ setWalk(s.walkTo - 1); $("walkIn").value = s.walkTo; });
+$("walkPlus").addEventListener("click", ()=>{ setWalk(s.walkTo + 1); $("walkIn").value = s.walkTo; });
 // 처음 온 사람용: 홍대입구 → 강남, 1시간 뒤 도착
 $("goalSum").addEventListener("click", e=>{
   if(!e.target.closest("[data-example]")) return;
