@@ -47,7 +47,7 @@ class Screen:
 
 
 FACE_OF = {'free': 'FACE_0', 'soon': 'FACE_0', 'prep': 'FACE_1', 'go': 'FACE_2', 'late': 'FACE_4', 'doomed': 'FACE_5'}
-STATION_X, TRAIN_Y, PATH_Y = 120, 38, 52
+STATION_X, LANE_Y = 66, 50
 
 
 def scene(mood, leave, slack, train, nowS, walk, trains=(), mine=-1, frame_b=False, zz=True, variant=0, face=None):
@@ -63,7 +63,7 @@ def scene(mood, leave, slack, train, nowS, walk, trains=(), mine=-1, frame_b=Fal
     y2, x2 = 16, 37
     if mood != 'wait': s.hhmm(128 - 5 * DIGIT_W, y2, nowS // 3600, nowS // 60 % 60)
     if not ready:
-        s.hline(0, 127, PATH_Y); s.bmp(60, PATH_Y - 11, G['ME_A'])
+        s.hline(0, 127, LANE_Y); s.bmp(STATION_X - 9, LANE_Y - 18, G['KID_A'])
         return s
     if late or doomed:
         x = s.num(x2, y2, abs(slack)); s.bmp(x + 1, y2, G['L_LATE'])
@@ -75,34 +75,33 @@ def scene(mood, leave, slack, train, nowS, walk, trains=(), mine=-1, frame_b=Fal
             x = s.num(x2, y2, m // 60); x += s.bmp(x, y2, DIGITS[10]); x += s.bmp(x, y2, DIGITS[m % 60 // 10]); x += s.bmp(x, y2, DIGITS[m % 10]); s.bmp(x + 2, y2, G['L_HLEAVE'])
         else:
             x = s.num(x2, y2, m); s.bmp(x + 1, y2, G['L_LEAVE'])
-    s.vline(STATION_X, TRAIN_Y - 12, TRAIN_Y + 14); s.fill(STATION_X + 1, TRAIN_Y - 12, 6, 4)
-    s.hline(0, STATION_X - 1, TRAIN_Y)
-    lastX, far = 999, False
+    s.hline(0, 127, LANE_Y)
+    hx, hy = 0, LANE_Y - 9
+    for i in range(4): s.hline(hx + 3 - i, hx + 4 + i, hy + i)
+    s.vline(hx + 1, hy + 4, hy + 8); s.vline(hx + 6, hy + 4, hy + 8); s.hline(hx + 1, hx + 6, hy + 8); s.vline(hx + 3, hy + 6, hy + 8); s.vline(hx + 4, hy + 6, hy + 8)
+    s.vline(STATION_X, LANE_Y - 16, LANE_Y - 1); s.fill(STATION_X + 1, LANE_Y - 16, 6, 4)
+    if doomed: cx = 9
+    elif late or leave <= 0: cx = STATION_X - 19
+    else: cx = 9 + (STATION_X - 19 - 9) * (3600 - min(leave, 3600)) // 3600
+    s.bmp(cx, LANE_Y - 18, G['KID_B'] if frame_b and not doomed and mood != 'free' else G['KID_A'])
+    if doomed and zz: s.bmp(cx + 20, LANE_Y - 16, G['L_ZZ'])
+    TX0, TX1 = STATION_X + 2, 127 - 11
+    lastX, far = -99, False
     for i, eta in enumerate(trains):
         if eta < -20 or (eta > 600 and far): continue
         if eta > 600: far = True
-        e = max(0, min(600, eta)); x = STATION_X - 12 - e * (STATION_X - 12) // 600
-        if i != mine and lastX - x < 12: continue
+        e = max(0, min(600, eta)); x = TX0 + e * (TX1 - TX0) // 600
+        if i != mine and x - lastX < 12: continue
         lastX = x
-        s.bmp(x, TRAIN_Y - 8, G['TRAIN'])
+        s.bmp(x, LANE_Y - 8, G['TRAIN'])
         if i == mine:
             m = (eta + 59) // 60; soon = eta <= 30
             w = G['L_MINE'][0] if soon else (2 if m >= 10 else 1) * DIGIT_W + G['L_MIN'][0]
-            lx = x + 13
-            if lx + w > STATION_X - 2: lx = x - w - 2
-            lx = max(lx, 0)
-            if soon: s.bmp(lx, TRAIN_Y - 10, G['L_MINE'])
-            else: xx = s.num(lx, TRAIN_Y - 10, m); s.bmp(xx, TRAIN_Y - 10, G['L_MIN'])
-    for x in range(0, STATION_X, 3): s.px(x, PATH_Y)
-    hx, hy = 0, PATH_Y - 9
-    for i in range(4): s.hline(hx + 3 - i, hx + 4 + i, hy + i)
-    s.vline(hx + 1, hy + 4, hy + 8); s.vline(hx + 6, hy + 4, hy + 8); s.hline(hx + 1, hx + 6, hy + 8); s.vline(hx + 3, hy + 6, hy + 8); s.vline(hx + 4, hy + 6, hy + 8)
-    if doomed: cx = 10
-    elif late or leave <= 0: cx = STATION_X - 10
-    else: cx = 10 + (STATION_X - 20) * (3600 - min(leave, 3600)) // 3600
-    s.bmp(cx, PATH_Y - 11, G['ME_B'] if frame_b and not doomed and mood != 'free' else G['ME_A'])
-    if doomed and zz: s.bmp(cx + 10, PATH_Y - 11, G['L_ZZ'])
-    yb = 54
+            lx = min(max(x + 5 - w // 2, TX0), 127 - w)
+            if soon: s.bmp(lx, LANE_Y - 21, G['L_MINE'])
+            else: xx = s.num(lx, LANE_Y - 21, m); s.bmp(xx, LANE_Y - 21, G['L_MIN'])
+            s.px(x + 5, LANE_Y - 9); s.px(x + 4, LANE_Y - 10); s.px(x + 6, LANE_Y - 10)
+    yb = 53
     if train != '----':
         x = s.hhmm(0, yb, int(train[:2]), int(train[2:])); s.bmp(x + 3, yb, G['L_TRAIN'])
     if walk > 0:

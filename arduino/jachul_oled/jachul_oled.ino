@@ -7,8 +7,9 @@
 //  │ 쟈철   │ 준비해. 지금.          │  ← 쟈철 열차 캐릭터가 말풍선으로 잔소리 (표정도 바뀜)
 //  │ 열차   │ 12분 뒤 나가     14:30 │  ← 몇 분 뒤 나가 / 몇 분 지각 · 지금 시각
 //  │ 얼굴   └────────────────────────┤
-//  │ ▣→   ▣→  내열차4분 ▣→         ⚑│  ← 역으로 들어오는 진짜 열차들 (실시간)
-//  │ ⌂  (작은 나)→ · · · · · · · · ⚑│  ← 그 밑 길: 집에서 역으로 달려가는 나
+//  │                     4분         │
+//  │ ⌂  (나)→        ⚑  ←▣    ←▣    │  ← 가운데 역: 왼쪽에서 내가 달려가고, 오른쪽에서 진짜 열차들이 들어옴
+//  │ ─────────────────────────────── │
 //  │ 14:50 열차              도보7분 │  ← 탈 열차 · 집→역 걷는 시간
 //  └──────────────────────────────────┘
 //  늦으면 화면 전체가 깜빡(빨강 대신), 왕창 늦으면 어둡게 + 캐릭터가 집에서 잠 (Zz)
@@ -107,8 +108,8 @@ void house(int x, int y) {   // 집 (8x9)
   vline(x + 1, y + 4, y + 8); vline(x + 6, y + 4, y + 8); hline(x + 1, x + 6, y + 8);
   vline(x + 3, y + 6, y + 8); vline(x + 4, y + 6, y + 8);
 }
-void station(int x, int y) {   // 역 깃발 (열차 줄부터 내 길까지 이어진 기둥)
-  vline(x, y, y + 26); fillRect(x + 1, y, 6, 4);
+void station(int x, int y) {   // 역 깃발 (높이 16)
+  vline(x, y, y + 15); fillRect(x + 1, y, 6, 4);
 }
 
 // ---- 지금 상태 계산 ----
@@ -140,7 +141,7 @@ const uint8_t* face(unsigned long ms, bool ready) {
   return FACES[0];
 }
 
-const int STATION_X = 120, TRAIN_Y = 38, PATH_Y = 52;   // 역 위치, 열차 줄 높이, 내 길 높이
+const int STATION_X = 66, LANE_Y = 50;   // 가운데 역 위치, 길 높이
 
 void drawScene() {
   unsigned long ms = millis();
@@ -160,8 +161,8 @@ void drawScene() {
   int y2 = 16, x2 = 37;
   if (everGot) hhmm(128 - 5 * DIGIT_W, y2, nowS / 3600, (nowS / 60) % 60);
   if (!ready) {   // 연결 전·목표 없음: 길 위에 나만 서 있음
-    hline(0, 127, PATH_Y);
-    bmp(60, PATH_Y - 11, ME_A);
+    hline(0, 127, LANE_Y);
+    bmp(STATION_X - 9, LANE_Y - 18, KID_A);
     return;
   }
   if (late || doomed) {
@@ -178,46 +179,47 @@ void drawScene() {
     } else { int x = num(x2, y2, m); bmp(x + 1, y2, L_LEAVE); }
   }
 
-  // 3) 역으로 들어오는 진짜 열차들: 도착까지 남은 시간만큼 왼쪽에 (10분 = 왼쪽 끝). 10분 넘게 남은 건 끝에 하나만
-  station(STATION_X, TRAIN_Y - 12);
-  hline(0, STATION_X - 1, TRAIN_Y);
-  int lastX = 999;
+  // 3) 길: 왼쪽 집 → 나 → 가운데 역 ← 오른쪽에서 들어오는 진짜 열차들
+  hline(0, 127, LANE_Y);
+  house(0, LANE_Y - 9);
+  station(STATION_X, LANE_Y - 16);
+  int cx;
+  if (doomed) cx = 9;                                           // 집에서 안 나감
+  else if (late || leave <= 0) cx = STATION_X - 19;             // 역 앞
+  else { long l = leave > 3600 ? 3600 : leave; cx = 9 + (long)(STATION_X - 19 - 9) * (3600 - l) / 3600; }   // 1시간 전부터 역 쪽으로
+  bool running = !doomed && !is("free");
+  bool frameB = running && (ms / (late || is("go") ? 180 : 350)) % 2;
+  bmp(cx, LANE_Y - 18, frameB ? KID_B : KID_A);
+  if (doomed && (ms / 700) % 2) bmp(cx + 20, LANE_Y - 16, L_ZZ);   // 쿨쿨
+
+  // 열차: 역 도착까지 남은 시간만큼 오른쪽에 (10분 = 오른쪽 끝). 10분 넘게 남은 건 끝에 하나만
+  int lastX = -99;
   bool farShown = false;
+  const int TX0 = STATION_X + 2, TX1 = 127 - 11;
   for (uint8_t i = 0; i < nTrains; i++) {
     long eta = etaBase[i] - el;
     if (eta < -20) continue;                       // 이미 떠남
     if (eta > 600 && farShown) continue;
     if (eta > 600) farShown = true;
     long e = eta < 0 ? 0 : eta > 600 ? 600 : eta;
-    int x = STATION_X - 12 - (int)(e * (STATION_X - 12) / 600);
+    int x = TX0 + (int)(e * (TX1 - TX0) / 600);
     bool mine = i == mineIdx;
-    if (!mine && lastX - x < 12) continue;         // 겹치면 생략 (내 열차는 항상 그림)
+    if (!mine && x - lastX < 12) continue;         // 겹치면 생략 (내 열차는 항상 그림)
     lastX = x;
-    if (!mine || (ms / 400) % 2 || eta > 60) bmp(x, TRAIN_Y - 8, TRAIN);   // 내 열차가 1분 안이면 깜빡
-    if (mine) {   // 옆에 "N분" (곧 오면 "내 열차")
+    if (!mine || (ms / 400) % 2 || eta > 60) bmp(x, LANE_Y - 8, TRAIN);   // 내 열차가 1분 안이면 깜빡
+    if (mine) {   // 위에 "N분" (곧 오면 "내 열차") + ▼
       long m = (eta + 59) / 60;
       const bool soon = eta <= 30;
       int w = soon ? bmpW(L_MINE) : (m >= 10 ? 2 : 1) * DIGIT_W + bmpW(L_MIN);
-      int lx = x + 13; if (lx + w > STATION_X - 2) lx = x - w - 2; if (lx < 0) lx = 0;
-      if (soon) bmp(lx, TRAIN_Y - 10, L_MINE);
-      else { int xx = num(lx, TRAIN_Y - 10, m); bmp(xx, TRAIN_Y - 10, L_MIN); }
+      int lx = x + 5 - w / 2; if (lx + w > 127) lx = 127 - w; if (lx < TX0) lx = TX0;
+      if (soon) bmp(lx, LANE_Y - 21, L_MINE);
+      else { int xx = num(lx, LANE_Y - 21, m); bmp(xx, LANE_Y - 21, L_MIN); }
+      px(x + 5, LANE_Y - 9); px(x + 4, LANE_Y - 10); px(x + 6, LANE_Y - 10);
     }
   }
 
-  // 4) 그 밑 길: 집 → 작은 나 → 역 (나갈 시간이 다가올수록 역 쪽으로)
-  for (int x = 0; x < STATION_X; x += 3) px(x, PATH_Y);
-  house(0, PATH_Y - 9);
-  int cx;
-  if (doomed) cx = 10;                                          // 집에서 안 나감
-  else if (late || leave <= 0) cx = STATION_X - 10;             // 역 앞
-  else { long l = leave > 3600 ? 3600 : leave; cx = 10 + (long)(STATION_X - 20) * (3600 - l) / 3600; }   // 1시간 전부터 역 쪽으로
-  bool running = !doomed && !is("free");
-  bool frameB = running && (ms / (late || is("go") ? 160 : 320)) % 2;
-  bmp(cx, PATH_Y - 11, frameB ? ME_B : ME_A);
-  if (doomed && (ms / 700) % 2) bmp(cx + 10, PATH_Y - 11, L_ZZ);   // 쿨쿨
-
   // 5) 탈 열차 · 도보
-  int yb = 54;
+  int yb = 53;
   if (train[0] != '-') {
     int x = hhmm(0, yb, (train[0] - '0') * 10 + train[1] - '0', (train[2] - '0') * 10 + train[3] - '0');
     bmp(x + 3, yb, L_TRAIN);
