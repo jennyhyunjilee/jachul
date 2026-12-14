@@ -18,8 +18,9 @@
 //   OLED CLK → D13     OLED MOSI → D11
 //   OLED RES → D8      OLED DC  → D9      OLED CS → D10
 //   (선택) 버튼 D2 ↔ GND : 누르면 웹에 알람 창 + 쟈철이 깜짝 놀람
-//   (선택) 부저 D4, LED 초록 D5 / 노랑 D6 / 빨강 D7 / 파랑 D3 (각각 저항 220Ω)
-//          초록 여유 · 노랑 준비(나가야 할 땐 깜빡) · 빨강 늦음(왕창 늦으면 깜빡) · 파랑 내 열차 1분 안에 도착 (깜빡)
+//   (선택) 부저 D4, 흰색 LED 하나 D5 (긴 다리 → D5, 짧은 다리 → 220Ω 저항 → GND)
+//          여유: 숨쉬듯 은은하게 · 준비: 켜짐 · 나가: 천천히 깜빡 · 늦음: 빠르게 깜빡 · 왕창 늦음: 꺼짐
+//          내 열차 1분 안에 도착: 두 번씩 톡톡 (다른 상태보다 먼저)
 //
 // 웹 → 아두이노 (한 줄씩, 9600):
 //   OLED:<상태>,<나갈 때까지 초>,<여유 분(지각이면 -)>,<열차 HHMM>,<지금 하루 중 초>,<도보 분>,<들어오는 열차들>
@@ -32,7 +33,7 @@
 #include "glyphs.h"
 
 const uint8_t PIN_CS = 10, PIN_DC = 9, PIN_RST = 8;
-const uint8_t BTN = 2, LED_B = 3, BUZZ = 4, LED_G = 5, LED_Y = 6, LED_R = 7;
+const uint8_t BTN = 2, BUZZ = 4, LED = 5;   // LED는 밝기 조절되는 ~5번
 
 // ---- 받은 상황 ----
 char mood[8] = "none";
@@ -265,13 +266,19 @@ void handleLine() {
   len = 0;
 }
 
-void leds() {
-  bool blink = (millis() / 400) % 2, ok = !stale();
-  digitalWrite(LED_G, ok && (is("free") || is("soon")));
-  digitalWrite(LED_Y, ok && (is("prep") || (is("go") && blink)));
-  digitalWrite(LED_R, ok && (is("late") || (is("doomed") && blink)));
-  long mineEta = mineIdx >= 0 ? etaBase[mineIdx] - secsSince() : 9999;
-  digitalWrite(LED_B, ok && mineEta >= -10 && mineEta <= 60 && (millis() / 200) % 2);
+void leds() {   // 흰색 LED 하나로 상태 표시 (밝기 0~255)
+  unsigned long ms = millis();
+  uint8_t v = 0;
+  if (!stale()) {
+    long mineEta = mineIdx >= 0 ? etaBase[mineIdx] - secsSince() : 9999;
+    if (mineEta >= -10 && mineEta <= 60) v = (ms % 1000 < 90 || (ms % 1000 > 200 && ms % 1000 < 290)) ? 255 : 0;   // 내 열차 곧: 톡톡
+    else if (is("free") || is("soon")) { int p = ms % 3000; p = p < 1500 ? p : 3000 - p; v = 8 + p / 25; }   // 숨쉬기
+    else if (is("prep")) v = 200;                              // 켜짐
+    else if (is("go")) v = (ms / 500) % 2 ? 255 : 0;           // 천천히 깜빡
+    else if (is("late")) v = (ms / 120) % 2 ? 255 : 0;         // 빠르게 깜빡
+    else v = 0;                                                // 왕창 늦음: 꺼짐 (포기)
+  }
+  analogWrite(LED, v);
 }
 
 bool lastBtn = HIGH; unsigned long lastPress = 0, lastDraw = 0;
@@ -279,7 +286,7 @@ bool lastBtn = HIGH; unsigned long lastPress = 0, lastDraw = 0;
 void setup() {
   Serial.begin(9600);
   pinMode(BTN, INPUT_PULLUP); pinMode(BUZZ, OUTPUT);
-  pinMode(LED_G, OUTPUT); pinMode(LED_Y, OUTPUT); pinMode(LED_R, OUTPUT); pinMode(LED_B, OUTPUT);
+  pinMode(LED, OUTPUT);
   oledInit();
 }
 

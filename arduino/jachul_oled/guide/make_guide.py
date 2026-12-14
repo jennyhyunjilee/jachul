@@ -177,15 +177,15 @@ def step_button_buzzer():
 
 
 def step_leds():
-    body = uno(hl=('5', '6', '7', '3', '5V', 'GND')) + rails() + power_wires()
-    specs = [('D5', '#2fbf5a', '초록 (여유)', 560, 200), ('D6', '#f2c200', '노랑 (준비)', 640, 215),
-             ('D7', '#e23b3b', '빨강 (늦음)', 720, 230), ('D3', '#2d6be4', '파랑 (내 열차 곧)', 820, 245)]
+    body = uno(hl=('5', '5V', 'GND')) + rails() + power_wires()
+    specs = [('D5', '#e9e9e9', '흰색 LED', 640, 220)]
     for d, col, name, x, lane in specs:
         s, plus, minus = led(x, 420, col, name)
         ux, uy = pin(d)
         body += s
-        body += wire([(ux, uy), (ux, lane), (plus[0], lane), (plus[0], 395)], col)
-        body += f'<line x1="{plus[0]}" y1="395" x2="{plus[0]}" y2="{plus[1]}" stroke="{col}" stroke-width="5"/>'
+        wc = '#9a9a9a' if col == '#e9e9e9' else col
+        body += wire([(ux, uy), (ux, lane), (plus[0], lane), (plus[0], 395)], wc, (plus[0] + 10, lane - 6, 'D5 → 긴 다리(+)'))
+        body += f'<line x1="{plus[0]}" y1="395" x2="{plus[0]}" y2="{plus[1]}" stroke="{wc}" stroke-width="5"/>'
         body += resistor(minus[0], minus[1], RAIL_N - 4)
     return svg(body, 170)
 
@@ -198,8 +198,7 @@ UNO_MARKS = [  # (핀, 글씨, 색, 쪽)
     ('5V', '5V → 브레드보드 + 줄', 'red', 'L'), ('GND', 'GND → 브레드보드 − 줄', 'black', 'L'),
     ('13', 'D13 ← OLED CLK', 'yellow', 'R'), ('11', 'D11 ← OLED MOSI', 'green', 'R'), ('10', 'D10 ← OLED CS', 'purple', 'R'),
     ('9', 'D9 ← OLED DC', 'blue', 'R'), ('8', 'D8 ← OLED RES', 'white', 'R'),
-    ('7', 'D7 ← LED 빨강 (선택)', 'red', 'R'), ('6', 'D6 ← LED 노랑 (선택)', 'yellow', 'R'), ('5', 'D5 ← LED 초록 (선택)', 'green', 'R'),
-    ('4', 'D4 ← 부저 + (선택)', 'sky', 'R'), ('3', 'D3 ← LED 파랑 (선택)', 'blue', 'R'), ('2', 'D2 ← 버튼', 'orange', 'R'),
+    ('5', 'D5 ← 흰색 LED (선택)', 'gray', 'R'), ('4', 'D4 ← 부저 + (선택)', 'sky', 'R'), ('2', 'D2 ← 버튼', 'orange', 'R'),
 ]
 
 
@@ -265,7 +264,7 @@ table{{border-collapse:collapse;margin:8px 0}} td{{padding:5px 10px;border-botto
 <div class="grid">
 <div class="part"><b>꼭 필요</b>아두이노 우노 + USB 케이블, 브레드보드, OLED, 수-수 점퍼선 약 9개</div>
 <div class="part"><b>있으면 좋음</b>버튼 1개 (누르면 웹 알람 창 + 쟈철 깜짝), 부저 1개 (왕창 늦을 때 삑삑)</div>
-<div class="part"><b>선택</b>5mm LED 4개(초록·노랑·빨강·파랑) + 220Ω 저항 4개: 멀리서도 상태가 보이는 신호등</div>
+<div class="part"><b>선택</b>흰색 5mm LED 1개 + 220Ω 저항 1개: 멀리서도 상태가 보이게 (숨쉬기·깜빡임으로)</div>
 <div class="part"><b>이번엔 안 씀</b>온도센서 — 쓰고 싶으면 "추우면 겉옷 챙겨" 잔소리로 붙일 수 있어 (센서 이름 알려줘)</div>
 </div>
 <p class="tip">선 꽂는 동안은 <b>USB를 뽑아 둬.</b> 다 꽂고 확인한 다음 꽂아.</p></section>
@@ -296,12 +295,11 @@ table{{border-collapse:collapse;margin:8px 0}} td{{padding:5px 10px;border-botto
 <li><b>부저</b>: <b>+</b> 표시(또는 긴 다리) → <b>D4</b>, 다른 다리 → <b>− 줄</b>. 왕창 늦어지는 순간·알람 때 삑삑.</li>
 </ul></section>
 
-<section><h2><span class="no">4</span>LED 신호등 (선택)</h2>
+<section><h2><span class="no">4</span>흰색 LED 하나 (선택)</h2>
 {step_leds()}
 <ul>
-<li>LED는 방향이 있어: <b>긴 다리(+)</b>를 우노 핀으로, <b>짧은 다리(−)</b>는 <b>220Ω 저항</b> 거쳐서 <b>− 줄</b>로. 거꾸로 꽂으면 안 켜질 뿐 고장은 안 나.</li>
-<li>초록 <b>D5</b> 여유 · 노랑 <b>D6</b> 준비 (나갈 때 깜빡) · 빨강 <b>D7</b> 늦음 (왕창 늦으면 깜빡) · 파랑 <b>D3</b> 내 열차 1분 안에 도착 (깜빡깜빡).</li>
-<li>LED가 5색이면 흰색은 남겨 둬도 돼.</li>
+<li>LED는 방향이 있어: <b>긴 다리(+)</b> → <b>D5</b>, <b>짧은 다리(−)</b> → <b>220Ω 저항</b> → <b>− 줄</b>. 거꾸로 꽂으면 안 켜질 뿐 고장은 안 나.</li>
+<li>불빛으로 상태를 알려줘: 여유 = <b>숨쉬듯 은은하게</b> · 준비 = <b>켜짐</b> · 나가 = <b>천천히 깜빡</b> · 늦음 = <b>빠르게 깜빡</b> · 왕창 늦음 = <b>꺼짐</b> · 내 열차 1분 안에 도착 = <b>톡톡 두 번씩</b>.</li>
 </ul></section>
 
 <section><h2><span class="no">5</span>코드 올리기</h2>
