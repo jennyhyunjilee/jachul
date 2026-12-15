@@ -2706,7 +2706,7 @@ window.jachul = {alarm: () => openAlarm(), mood: () => ready() ? serialMood(mood
     toast({title:"예시로 채워놨어.", body:"어디서 타고 어디서 내리는지, 몇 시까지인지 네 걸로 바꾸고 '세팅' 눌러."});
     goalChanged(false);
   } else goalChanged(true, false);
-  if(s.armed && ready()) go(1, false);
+  go(0, false);   // 처음 들어오면 항상 목표부터
   setInterval(tick, 5000);
   scheduleLive();
 })();
